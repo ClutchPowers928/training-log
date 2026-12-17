@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached so the app opens with no signal.
-// Bump VERSION whenever index.html or other shell files change.
-const VERSION = "tl-v2";
+// Bump VERSION when the list of shell files changes.
+const VERSION = "tl-v3";
 const SHELL = ["./", "index.html", "config.js", "vendor/supabase-2.120.0.js", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
@@ -14,13 +14,15 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   // Never cache the database.
   if (url.hostname.endsWith("supabase.co")) return;
-  // Pages: network first so updates arrive, cache when offline.
-  if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request).then(r => { const c = r.clone(); caches.open(VERSION).then(x => x.put("index.html", c)); return r; })
-      .catch(() => caches.match("index.html")));
+  // The app's own files: network first so updates arrive right away, cached copy when offline.
+  if (url.origin === location.origin) {
+    e.respondWith(fetch(e.request, {cache: "no-cache"}).then(r => {
+      if (r.ok) { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request.mode === "navigate" ? "index.html" : e.request, c)); }
+      return r;
+    }).catch(() => caches.match(e.request.mode === "navigate" ? "index.html" : e.request, {ignoreSearch: true})));
     return;
   }
-  // Everything else (scripts, icons, fonts): cache first, then network.
+  // Fonts and other outside files: cache first.
   e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(r => {
     if (r.ok || r.type === "opaque") { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request, c)); }
     return r;
