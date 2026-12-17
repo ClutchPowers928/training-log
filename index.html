@@ -142,12 +142,23 @@ nav button[aria-current=page] svg{stroke-width:2.4}
 .toast,.rest .box{background:var(--ink);color:var(--bg)}.rest button{color:var(--bg)}
 .unit{background:var(--fill);color:var(--ink);border-radius:999px;min-height:36px}
 .sync{color:var(--soft);font-size:13px;margin:6px 0 0}
+.prpop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:10;pointer-events:none}
+.prpop.on{display:flex}
+.prpop .box{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:22px 28px;display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;box-shadow:0 12px 40px rgba(0,0,0,.25);max-width:80vw}
+.prpop .cup{font-size:64px;line-height:1.1}
+.prpop b{font-size:22px;font-weight:800;letter-spacing:-.02em}
+@media(prefers-reduced-motion:no-preference){.prpop.on .box{animation:prIn .45s cubic-bezier(.2,1.4,.4,1),prOut .35s ease-in 2.25s forwards}.prpop.on .cup{animation:cup .8s ease-out}}
+@keyframes prIn{from{transform:scale(.6);opacity:0}to{transform:none;opacity:1}}
+@keyframes prOut{to{transform:scale(.95);opacity:0}}
+@keyframes cup{0%{transform:rotate(-14deg) scale(.7)}40%{transform:rotate(10deg) scale(1.15)}70%{transform:rotate(-5deg)}100%{transform:none}}
+.set .chk{font-size:20px}
 </style>
 </head>
 <body>
 <main id="view"><p class="muted">Loading your training…</p></main>
 <div class="rest" id="rest"><div class="box"><span>Rest</span><span class="t" id="restT">1:30</span><button id="restM">−15</button><button id="restP">+15</button><button id="restX">Skip</button></div></div>
 <div class="toast" id="toast" role="status"></div>
+<div class="prpop" id="prpop" role="status" aria-live="polite"></div>
 <datalist id="exlist"></datalist>
 <nav id="nav"></nav>
 <script src="config.js"></script>
@@ -334,7 +345,7 @@ function vEntry(e,i){
   <div class="sets"><div class="set ${one?"one":""}">${hdr}</div>${e.sets.map((s,j)=>`<div class="set ${one?"one":""} ${s.done?"done":""}"><span class="n">${j+1}</span>${
     e.kind==="h"?`<input inputmode="decimal" data-e="${i}" data-s="${j}" data-k="s" value="${s.s??""}" placeholder="${last?.sets[j]?.s??""}" aria-label="Set ${j+1} seconds">`
     :`<input inputmode="decimal" data-e="${i}" data-s="${j}" data-k="w" value="${showW(s.w)}" placeholder="${last?.sets[j]?.w?showW(last.sets[j].w):e.kind==="r"?"0":""}" aria-label="Set ${j+1} weight"><input inputmode="numeric" data-e="${i}" data-s="${j}" data-k="r" value="${s.r??""}" placeholder="${last?.sets[j]?.r??""}" aria-label="Set ${j+1} reps">`
-  }<button class="chk" data-done="${i}.${j}" aria-label="Mark set ${j+1} done">${s.done?"✓":""}</button></div>`).join("")}</div>
+  }<button class="chk" data-done="${i}.${j}" aria-label="Mark set ${j+1} done${s.pr?", new record":""}">${s.done?(s.pr?"🏆":"✓"):""}</button></div>`).join("")}</div>
   <div class="flex" style="margin-top:8px"><button class="ghost grow" data-addset="${i}">+ Add set</button>${e.sets.length>1?`<button class="link" data-rmset="${i}">Remove last</button>`:""}</div></div>`;
 }
 
@@ -552,6 +563,7 @@ function vMore(){
   <input type="file" id="csv" accept=".csv,text/csv" style="padding:10px">
   <div id="impres">${importRows?`<div class="card" style="margin-top:12px"><b>${importRows.ws.length} workouts found</b> (${importRows.sets} sets, ${importRows.from} to ${importRows.to}). ${importRows.dup?importRows.dup+" are already imported and will be skipped.":""}<div class="flex" style="margin-top:10px"><button class="pri" id="doimp">Import ${importRows.ws.length-importRows.dup} workouts</button><button class="ghost" id="cancelimp">Cancel</button></div><div id="impprog" class="muted"></div></div>`:""}</div></section>
   <section><h2>Appearance</h2><div class="chips">${[["system","Automatic"],["light","Light"],["dark","Dark"]].map(([k,l])=>`<button data-theme="${k}" ${theme===k?'class="on"':""}>${l}</button>`).join("")}</div><p class="note">Automatic follows your iPhone's light or dark setting.</p></section>
+  <section><h2>PR celebration</h2><div class="chips"><button data-prs="1" ${ls.get("pr-sound",true)?'class="on"':""}>Sound on</button><button data-prs="0" ${ls.get("pr-sound",true)?"":'class="on"'}>Sound off</button></div><p class="note">You get a trophy when a checked set beats your best. On iPhone the sound won't play while the ring/silent switch is on silent.</p></section>
   <section><h2>Weight unit</h2><div class="chips"><button data-u="lb" ${unit==="lb"?'class="on"':""}>Pounds (lb)</button><button data-u="kg" ${unit==="kg"?'class="on"':""}>Kilograms (kg)</button></div></section>
   <section><h2>Your data</h2><p class="muted">${sb&&session?"Saved on this phone and synced to your account ("+esc(session.user.email||"")+").":"Saved on this phone."} ${data.workouts.size} workouts stored.${queue.length?" "+queue.length+" changes waiting to sync.":""}</p>${sb&&session?`<p class="sync" id="sync">${esc(syncState||"")}</p>`:""}
   <button class="ghost" id="copy">Copy all data as JSON</button><p class="note">Paste it into a Claude chat for a training review, or keep it as a backup.</p>
@@ -605,6 +617,28 @@ function readHevy(text){
 
 // ---------- rest timer ----------
 let restEnd=0,restI;
+// ---------- PR celebration ----------
+function prCheck(e,j){
+  const s=e.sets[j],k=e.ex.toLowerCase();let n=0,bw=0,be=0,br=0,bs=0;
+  const take=x=>{if(x.warm||!(x.w||x.r||x.s))return;n++;bw=Math.max(bw,x.w||0);be=Math.max(be,e1rm(x));br=Math.max(br,x.r||0);bs=Math.max(bs,x.s||0)};
+  for(const w of data.workouts.values())for(const en of w.entries)if(en.ex.toLowerCase()===k)en.sets.forEach(take);
+  for(const en of draft.entries)if(en.ex.toLowerCase()===k)en.sets.forEach((x,i)=>{if(x.done&&x!==s)take(x)});
+  if(!n)return null;
+  if(e.kind==="h")return (s.s||0)>bs?"Longest hold: "+fmtS(s.s):null;
+  if(e.kind==="r"){if((s.w||0)>bw)return "Most added weight: +"+showW(s.w)+" "+unit;return (s.r||0)>br&&!(s.w<bw)?"Most reps: "+s.r:null}
+  if((s.w||0)>bw)return "Heaviest weight: "+showW(s.w)+" "+unit+" × "+(s.r||0);
+  if(s.r&&e1rm(s)>be+1e-9)return "Best weight + reps: "+showW(s.w)+" "+unit+" × "+s.r;
+  return null;
+}
+let actx;
+function chime(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume();
+  const t0=actx.currentTime+.02;[523.25,659.25,783.99,1046.5].forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain();o.type="triangle";o.frequency.value=f;
+  const t=t0+i*.09,len=i===3?.6:.22;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+len+.05)})}catch{}}
+function celebrate(ex,txt){
+  if(ls.get("pr-sound",true))chime();if(navigator.vibrate)navigator.vibrate([40,40,80]);
+  const o=$("prpop");o.innerHTML=`<div class="box"><div class="cup" aria-hidden="true">🏆</div><b>New PR!</b><span>${esc(ex)}</span><span class="muted">${esc(txt)}</span></div>`;
+  o.classList.remove("on");void o.offsetWidth;o.classList.add("on");clearTimeout(o._t);o._t=setTimeout(()=>o.classList.remove("on"),2600);
+}
 function startRest(sec){restEnd=Date.now()+sec*1000;$("rest").classList.add("on");clearInterval(restI);tickRest();restI=setInterval(tickRest,500)}
 function tickRest(){const left=Math.round((restEnd-Date.now())/1000);if(left<=0){stopRest();toast("Rest done. Next set!");return}$("restT").textContent=Math.floor(left/60)+":"+pad(left%60)}
 function stopRest(){clearInterval(restI);$("rest").classList.remove("on")}
@@ -631,6 +665,7 @@ document.addEventListener("click",ev=>{
   const b=ev.target.closest("button,[data-open],[data-ex]");if(!b)return;const d=b.dataset;
   if(d.tab){if(d.tab==="skills"&&tab==="skills")exOpen=null;tab=d.tab;delArm=null;render();window.scrollTo(0,0);return}
   if(d.ex&&!ev.target.closest("button")){exOpen=d.ex;exMetric="";render();window.scrollTo(0,0);return}
+  if(d.prs){ls.set("pr-sound",d.prs==="1");if(d.prs==="1")chime();render();return}
   if(d.theme){theme=d.theme;localStorage.setItem("tl-theme",theme);applyTheme();render();return}
   if(b.id==="unit"||d.u){unit=d.u||(unit==="lb"?"kg":"lb");ls.set("wt-unit",unit);render();return}
   if(d.preset){const n=$("wname");if(n)n.value=d.preset;startDraft(d.preset);return}
@@ -643,7 +678,7 @@ document.addEventListener("click",ev=>{
   if(d.rmset){draft.entries[+d.rmset].sets.pop();saveDraft();render();return}
   if(d.done){const[i,j]=d.done.split(".").map(Number);const e=draft.entries[i],s=e.sets[j];
     if(!s.done){const l=lastSets(e.ex)?.sets[j];if(!s.w&&!s.r&&!s.s&&l){if(l.w)s.w=l.w;if(l.r)s.r=l.r;if(l.s)s.s=l.s}
-      if(!s.w&&!s.r&&!s.s){toast("Enter the set first.");return}s.done=true;startRest(e.kind==="w"?120:90)}else s.done=false;
+      if(!s.w&&!s.r&&!s.s){toast("Enter the set first.");return}s.done=true;s.pr=prCheck(e,j)||undefined;startRest(e.kind==="w"?120:90);if(s.pr)celebrate(e.ex,s.pr)}else{s.done=false;delete s.pr}
     saveDraft();render();return}
   if(b.id==="finish"){finish();return}
   if(b.id==="discard"){if(delArm==="draft"){draft=null;delArm=null;saveDraft();stopRest();render()}else{delArm="draft";render()}return}
