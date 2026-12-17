@@ -16,7 +16,7 @@ self.addEventListener("fetch", e => {
   if (url.hostname.endsWith("supabase.co")) return;
   // The app's own files: network first so updates arrive right away, cached copy when offline.
   if (url.origin === location.origin) {
-    e.respondWith(fetch(e.request, {cache: "no-cache"}).then(r => {
+    e.respondWith(fetch(e.request).then(r => {
       if (r.ok) { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request.mode === "navigate" ? "index.html" : e.request, c)); }
       return r;
     }).catch(() => caches.match(e.request.mode === "navigate" ? "index.html" : e.request, {ignoreSearch: true})));
