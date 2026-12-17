@@ -195,7 +195,7 @@ let unit=ls.get("wt-unit","lb");
 let tab="log", draft=null, openWk=null, delArm=null, progEx=null, importRows=null;
 const data={workouts:new Map(),skills:new Map(),body:new Map(),food:new Map(),settings:new Map()};
 let foodDay=null;
-let mode="loading", sb=null, session=null, syncState="", authMsg="";
+let authReady=false, mode="loading", sb=null, session=null, syncState="", authMsg="";
 const COLLS=["workouts","skills","body","food","settings","drafts"];
 data.drafts=new Map();
 const CFG=window.TL_CONFIG||{};
@@ -281,6 +281,7 @@ function render(){
   drawNav();
   $("unit").textContent=unit;
   const v=$("view");
+  if(sb&&!authReady){v.innerHTML=`<p class="muted">Loading…</p>`;return}
   if(!session&&sb){v.innerHTML=vAuth();$("nav").style.display="none";return}
   $("nav").style.display="";setSync(syncState);
   const warn=!sb?`<div class="warn">Sync isn't set up yet, so everything is saved on this phone only.</div>`:"";
@@ -632,9 +633,10 @@ function boot(){
   $("exlist").innerHTML=LIB.map(([n])=>`<option value="${esc(n)}">`).join("");
   if(CFG.url&&CFG.key&&window.supabase){
     sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true}});
-    sb.auth.onAuthStateChange((ev,s)=>{const was=session;session=s;
+    sb.auth.onAuthStateChange((ev,s)=>{const was=session;session=s;authReady=true;
       if(ev==="SIGNED_OUT"){for(const c of COLLS)data[c]=new Map();queue=[];draft=null;ls.set("wt-draft",null);persist()}
       render();if(s&&!was)sync()});
+    setTimeout(()=>{if(!authReady){authReady=true;render()}},4000);
   }else mode="local";
   render();
   setInterval(()=>{if(draft&&tab==="log"&&!document.activeElement?.matches?.("input")){render()}},60000);
