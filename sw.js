@@ -1,6 +1,6 @@
 // Offline support: the app shell is cached so the app opens with no signal.
 // Bump VERSION whenever index.html or other shell files change.
-const VERSION = "tl-v1";
+const VERSION = "tl-v2";
 const SHELL = ["./", "index.html", "config.js", "vendor/supabase-2.120.0.js", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
