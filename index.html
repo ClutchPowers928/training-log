@@ -64,7 +64,8 @@ nav button[aria-current=page]{color:var(--red)}
 .hd{font-size:12px;color:var(--soft);text-align:center}
 .last{font-size:13px;color:var(--soft);margin-top:2px}
 .rest{position:fixed;left:0;right:0;bottom:calc(68px + env(safe-area-inset-bottom));z-index:4;display:none;justify-content:center;padding:0 12px}
-.rest.on{display:flex}
+[hidden]{display:none!important}.rest.on{display:flex}.rest.sw #restM,.rest.sw #restP{display:none}
+.tmc{display:flex;gap:8px;margin-top:8px}.tmc input{flex:1;min-width:0}
 .rest .box{background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:6px;max-width:680px;width:100%;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .rest .t{font:800 22px Inter,sans-serif;flex:1}
 .rest button{background:transparent;color:var(--bg);min-height:40px;padding:0 10px}
@@ -195,7 +196,7 @@ button.sec{display:flex;flex-direction:column;justify-content:space-between;alig
 </head>
 <body>
 <main id="view"><p class="muted">Loading your training…</p></main>
-<div class="rest" id="rest"><div class="box"><span>Rest</span><span class="t" id="restT">1:30</span><button id="restM">−15</button><button id="restP">+15</button><button id="restX">Skip</button></div></div>
+<div class="rest" id="rest"><div class="box"><span id="restL">Rest</span><span class="t" id="restT">1:30</span><button id="restM">−15</button><button id="restP">+15</button><button id="restX">Skip</button></div></div>
 <div class="toast" id="toast" role="status"></div>
 <div class="prpop" id="prpop" role="status" aria-live="polite"></div>
 <datalist id="exlist"></datalist>
@@ -351,7 +352,10 @@ function vLog(){
     ${recent.length?`<section><h2 style="margin:22px 0 10px">Repeat a recent one</h2>${recent.map(w=>`<div class="card flex"><div class="grow"><b>${esc(w.name||"Workout")}</b><div class="muted">${esc(fmtDate(w.date))} · ${w.entries.length} exercises</div></div><button class="ghost" data-repeat="${esc(w.id)}">Repeat</button></div>`).join("")}</section>`:`<p class="note" style="margin-top:16px">Tip: on your iPhone, open this page in Safari, tap Share, then Add to Home Screen.</p>`}`;
   }
   const mins=Math.max(0,Math.round((Date.now()-draft.t)/60000));
-  return `<section><div class="flex" style="margin-bottom:12px"><input id="dname" class="grow" value="${esc(draft.name)}" aria-label="Workout name" style="font-weight:600"><span class="muted">${mins} min</span></div>
+  return `<section><div class="flex" style="margin-bottom:12px"><input id="dname" class="grow" value="${esc(draft.name)}" aria-label="Workout name" style="font-weight:600"><span class="muted">${mins} min</span><button class="ghost" id="tmopen" aria-label="Timer" aria-expanded="${tmOpen}" style="padding:0 12px">⏱</button></div>
+  ${tmOpen?`<div class="card tmcard"><div class="flex"><b class="grow">Timer</b><button class="link" id="tmopen">Close</button></div>
+   <div class="chips" style="margin:8px 0 0">${[30,60,90,120,180,300].map(s=>`<button data-tm="${s}">${s<60?s+" sec":Math.floor(s/60)+(s%60?":"+pad(s%60):"")+" min"}</button>`).join("")}<button data-tm="sw">Stopwatch</button></div>
+   <div class="tmc"><input id="tmcust" inputmode="numeric" placeholder="Custom, e.g. 45 or 2:30" autocomplete="off" aria-label="Custom time"><button class="ghost" id="tmgo">Start</button></div></div>`:""}
   ${draft.entries.map((e,i)=>vEntry(e,i)).join("")||`<p class="muted">Add your first exercise below. Calisthenics holds are logged in seconds.</p>`}
   <div class="card"><label for="addex" class="muted">Add exercise</label><div class="flex"><input id="addex" class="grow" list="exlist" placeholder="Search or type a name" autocomplete="off"><button class="pri" id="addexb">Add</button></div>
   <div id="newkind" class="chips" hidden><span class="muted">New exercise, log it as:</span><button data-nk="w">Weight × reps</button><button data-nk="r">Reps</button><button data-nk="h">Hold time</button></div>
@@ -1124,7 +1128,7 @@ function readHevy(text){
 }
 
 // ---------- rest timer ----------
-let restEnd=0,restI;
+let restEnd=0,restI,restMode="rest",tmOpen=false;
 // ---------- PR celebration ----------
 function prCheck(e,j){
   const s=e.sets[j],k=e.ex.toLowerCase();let n=0,bw=0,be=0,br=0,bs=0;
@@ -1145,6 +1149,7 @@ function unlockCheck(e,s){
   return null;
 }
 let actx;
+function chime0(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume()}catch{}}
 function chime(){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();if(actx.state==="suspended")actx.resume();
   const t0=actx.currentTime+.02;[523.25,659.25,783.99,1046.5].forEach((f,i)=>{const o=actx.createOscillator(),g=actx.createGain();o.type="triangle";o.frequency.value=f;
   const t=t0+i*.09,len=i===3?.6:.22;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.015);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(g).connect(actx.destination);o.start(t);o.stop(t+len+.05)})}catch{}}
@@ -1153,8 +1158,11 @@ function celebrate(ex,txt,title,icon){
   const o=$("prpop");o.innerHTML=`<div class="box"><div class="cup" aria-hidden="true">${icon||"🏆"}</div><b>${esc(title||"New PR!")}</b><span>${esc(ex)}</span><span class="muted">${esc(txt)}</span></div>`;
   o.classList.remove("on");void o.offsetWidth;o.classList.add("on");clearTimeout(o._t);o._t=setTimeout(()=>o.classList.remove("on"),2600);
 }
-function startRest(sec){restEnd=Date.now()+sec*1000;$("rest").classList.add("on");clearInterval(restI);tickRest();restI=setInterval(tickRest,500)}
-function tickRest(){const left=Math.round((restEnd-Date.now())/1000);if(left<=0){stopRest();toast("Rest done. Next set!");return}$("restT").textContent=Math.floor(left/60)+":"+pad(left%60)}
+function startRest(sec,mode){restMode=mode||"rest";restEnd=Date.now()+sec*1000;$("restL").textContent=restMode==="timer"?"Timer":restMode==="sw"?"Stopwatch":"Rest";
+  $("rest").classList.toggle("sw",restMode==="sw");$("restX").textContent=restMode==="sw"?"Stop":"Skip";$("rest").classList.add("on");clearInterval(restI);tickRest();restI=setInterval(tickRest,250)}
+function tickRest(){const raw=restMode==="sw"?(Date.now()-restEnd)/1000:(restEnd-Date.now())/1000,left=restMode==="sw"?Math.floor(raw):Math.ceil(raw);
+  if(restMode!=="sw"&&left<=0){stopRest();if(ls.get("pr-sound",true))chime();if(navigator.vibrate)navigator.vibrate([200,100,200]);toast(restMode==="timer"?"Time's up!":"Rest done. Next set!");return}
+  $("restT").textContent=Math.floor(left/60)+":"+pad(left%60)}
 function stopRest(){clearInterval(restI);$("rest").classList.remove("on")}
 
 // ---------- actions ----------
@@ -1242,7 +1250,10 @@ document.addEventListener("click",ev=>{
   if(b.id==="signout"){sb.auth.signOut();return}
   if(b.id==="sync-now"){sync();return}
   if(b.id==="dorestore"){restore($("restore").value);return}
-  if(b.id==="restX"){stopRest();return}
+  if(b.id==="restX"){if(restMode==="sw")toast("Stopwatch: "+$("restT").textContent);stopRest();return}
+  if(b.id==="tmopen"){tmOpen=!tmOpen;render();return}
+  if(d.tm){chime0();if(d.tm==="sw")startRest(0,"sw");else startRest(+d.tm,"timer");return}
+  if(b.id==="tmgo"){const v=$("tmcust").value.trim(),m=v.match(/^(\d+):(\d{1,2})$/),sec=m?(+m[1])*60+(+m[2]):parseInt(v,10);if(!sec||sec<1){toast("Type seconds, like 45, or minutes like 2:30.");return}chime0();startRest(sec,"timer");$("tmcust").value="";return}
   if(b.id==="restP"){restEnd+=15000;tickRest();return}
   if(b.id==="restM"){restEnd-=15000;tickRest();return}
   if(b.id==="cancelimp"){importRows=null;render();return}
@@ -1270,7 +1281,7 @@ document.addEventListener("change",async ev=>{
     render();
   }
 });
-document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&ev.target.id==="aitext"){ev.preventDefault();$("aiask").click();return}if(ev.key==="Enter"&&["fname","fcal","fp"].includes(ev.target.id)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
+document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&ev.target.id==="tmcust"){ev.preventDefault();$("tmgo").click();return}if(ev.key==="Enter"&&ev.target.id==="aitext"){ev.preventDefault();$("aiask").click();return}if(ev.key==="Enter"&&["fname","fcal","fp"].includes(ev.target.id)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
 async function doImport(){
   const todo=importRows.ws.filter(w=>!data.workouts.has(w.id));const p=$("impprog");$("doimp").disabled=true;
   let n=0;
