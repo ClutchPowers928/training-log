@@ -185,6 +185,12 @@ button.sec{display:flex;flex-direction:column;justify-content:space-between;alig
 .ladv .lv.d .dot{background:var(--c);color:#0b0b0c;border-color:var(--c)}.ladv .lv.a .dot{background:var(--bg);border:3px solid var(--c);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 22%,transparent)}.ladv .lv.a b{color:var(--c)}.ladv .lv.l b{color:var(--soft)}
 .runf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;margin-top:8px}.runf label{display:flex;flex-direction:column;gap:2px;font-size:12px}.runf input{padding:0 8px}
 .rlbl{display:flex;justify-content:space-between;font-size:11px;color:var(--soft);margin-top:2px}
+.aibar{margin:12px 0 4px}.aicam{display:flex;align-items:center;justify-content:center;border-radius:12px;min-height:46px;font-weight:700;cursor:pointer}.aicam.sm{min-height:44px;width:48px;flex:none;border:1px solid var(--line)}
+.aibox{margin:12px 0;padding:12px;border-radius:14px;background:var(--fill)}.aimsgs{display:flex;flex-direction:column;gap:8px;margin:10px 0}
+.aim{max-width:88%;padding:8px 12px;border-radius:14px;font-size:14px}.aim.user{align-self:flex-end;background:var(--blue);color:#fff}.aim.model{align-self:flex-start;background:var(--card);border:1px solid var(--line)}.aim.err{border-color:var(--danger)}
+.aim img{display:block;max-width:180px;max-height:180px;border-radius:10px;margin:2px 0 4px}
+.aii{display:grid;grid-template-columns:minmax(0,1fr) 64px 56px 28px;gap:6px;align-items:center;margin-top:6px}.aii input{min-height:38px;padding:0 8px;font-size:14px;background:var(--card)}.aii .link{padding:0;min-height:32px}
+.aitot{display:flex;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px}
 </style>
 </head>
 <body>
@@ -987,6 +993,7 @@ function vBody(){
    <div class="${cal>g.cal?"over":""}"><div class="v">${Math.round(cal).toLocaleString()}</div><div class="g">of ${g.cal.toLocaleString()} cal · ${cal>g.cal?Math.round(cal-g.cal)+" over":Math.round(g.cal-cal).toLocaleString()+" left"}</div><div class="bar"><i style="width:${pc(cal/g.cal)}%"></i></div></div>
    <div><div class="v">${Math.round(p)} g</div><div class="g">of ${g.p} g protein · ${p>=g.p?"goal hit":Math.round(g.p-p)+" g to go"}</div><div class="bar"><i style="width:${pc(p/g.p)}%"></i></div></div>
   </div>
+  ${vAI()}
   <div class="qa"><div><label for="fname">Food</label><input id="fname" placeholder="e.g. Chicken bowl" autocomplete="off"></div><div><label for="fcal">Calories</label><input id="fcal" inputmode="numeric"></div><div><label for="fp">Protein g</label><input id="fp" inputmode="decimal"></div></div>
   <button class="pri" id="fadd" style="width:100%;margin-top:10px">Add food</button>
   ${recent.length?`<div class="chips">${recent.map((x,i)=>`<button data-qf="${i}">${esc(x.name)} · ${Math.round(x.cal||0)}</button>`).join("")}</div>`:""}
@@ -1003,6 +1010,37 @@ function vBody(){
   <ul class="items">${ws.slice(-5).reverse().map(w=>`<li><span>${esc(fmtDate(w.d))}</span><span class="muted" style="flex:none">${r1(w.v)} ${unit}</span><button class="link" data-rmw="${esc(w.d)}" aria-label="Remove">✕</button></li>`).join("")}</ul>`:`<p class="muted" style="margin:10px 0 0">Weigh in to start your chart.</p>`}</div></section>`;
 }
 function drawWeight(){const svg=$("wchart");if(!svg)return;const ws=weights();plot(svg,ws,ws[ws.length-1])}
+// ---------- AI meal logging (Gemini via the food-ai Supabase function) ----------
+let ai=null; // {msgs:[{role,text,images:[{mime,data,url}]}], items, reply, busy, err}
+function vAI(){
+  if(!ai)return `<div class="aibar"><label class="pri aicam" for="aiphoto">📷 Snap a meal</label><input type="file" id="aiphoto" accept="image/*" hidden>
+    <div class="flex" style="flex-wrap:nowrap;margin-top:8px"><input id="aitext" class="grow" placeholder="Or describe it: 2 eggs and toast" autocomplete="off"><button class="ghost" id="aiask">Ask AI</button></div></div>`;
+  const tot=k=>(ai.items||[]).reduce((a,x)=>a+(+x[k]||0),0);
+  return `<div class="aibox"><div class="flex"><b class="grow">✨ AI meal log</b><button class="link" id="aiclose">Cancel</button></div>
+  <div class="aimsgs">${ai.msgs.map(m=>`<div class="aim ${m.role}">${(m.images||[]).map(i=>`<img src="${i.url}" alt="Meal photo">`).join("")}${m.text?`<div>${esc(m.role==="model"?m.reply:m.text)}</div>`:""}</div>`).join("")}
+  ${ai.busy?`<div class="aim model"><div class="muted">Looking at your meal…</div></div>`:""}${ai.err?`<div class="aim model err">${ai.err}</div>`:""}</div>
+  ${ai.items&&ai.items.length?`<div class="aiitems">${ai.items.map((x,i)=>`<div class="aii"><input data-ai="${i}.name" value="${esc(x.name)}" aria-label="Food name"><input data-ai="${i}.cal" value="${x.cal}" inputmode="numeric" aria-label="Calories"><input data-ai="${i}.p" value="${x.p}" inputmode="decimal" aria-label="Protein grams"><button class="link" data-airm="${i}" aria-label="Remove item">✕</button></div>`).join("")}
+   <div class="aitot muted"><span>Total</span><span id="aitot">${Math.round(tot("cal"))} cal · ${Math.round(tot("p"))} g protein · ${Math.round(tot("c"))} g carbs · ${Math.round(tot("f"))} g fat</span></div>
+   <button class="pri" id="aiadd" style="width:100%;margin-top:8px">Add ${ai.items.length} item${ai.items.length>1?"s":""} to ${foodDay&&foodDay!==today()?esc(fmtDate(foodDay)):"today"}</button></div>`:""}
+  <div class="flex" style="flex-wrap:nowrap;margin-top:8px"><label class="ghost aicam sm" for="aiphoto" aria-label="Add another photo">📷</label><input type="file" id="aiphoto" accept="image/*" hidden><input id="aitext" class="grow" placeholder="${ai.items?"Adjust: it was a half portion":"Add details"}" autocomplete="off"><button class="ghost" id="aiask" ${ai.busy?"disabled":""}>Send</button></div>
+  <p class="note" style="margin:6px 0 0">Estimates from Google Gemini. Check portions before adding.</p></div>`;
+}
+function shrinkImage(file){return new Promise((res,rej)=>{const url=URL.createObjectURL(file),img=new Image();
+  img.onload=()=>{const s=Math.min(1,1024/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);const d=c.toDataURL("image/jpeg",.8);URL.revokeObjectURL(url);res({mime:"image/jpeg",data:d.split(",")[1],url:d})};
+  img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("img"))};img.src=url})}
+async function aiSend(text,images){
+  if(!sb||!session){toast("Sign in to use AI meal logging.");return}
+  ai=ai||{msgs:[],items:null};ai.msgs.push({role:"user",text:text||"",images:images||[]});ai.busy=true;ai.err=null;render();
+  const msgs=ai.msgs.map(m=>m.role==="model"?{role:"model",text:JSON.stringify({reply:m.reply,items:m.items})}:{role:"user",text:m.text||(m.images&&m.images.length?"Log this meal.":""),images:(m.images||[]).map(i=>({mime:i.mime,data:i.data}))});
+  try{
+    const {data:r,error}=await sb.functions.invoke("food-ai",{body:{messages:msgs}});
+    if(error){let j=null;try{j=await error.context.json()}catch{}
+      throw new Error(j&&j.error==="no_key"?"KEY":j&&j.message?j.message:error.message)}
+    ai.msgs.push({role:"model",text:"x",reply:r.reply||"Here's my estimate.",items:r.items||[]});ai.items=structuredClone(r.items||[]);
+  }catch(e){ai.err=e.message==="KEY"?`AI isn't set up yet. Add your free Gemini key in Supabase: Edge Functions, then Secrets, name it <b>GEMINI_API_KEY</b>.`:"Couldn't reach the AI: "+esc(e.message||"unknown error")}
+  ai.busy=false;if(tab==="body")render();
+}
 function addFood(x){const d=foodDay||today();const it=dayItems(d).slice();it.push(x);saveDoc("food",d,{items:it});render()}
 
 function vAuth(){
@@ -1189,6 +1227,10 @@ document.addEventListener("click",ev=>{
   if(d.del){ev.stopPropagation();if(delArm===d.del){delWorkout(d.del);delArm=null;toast("Workout deleted.")}else delArm=d.del;render();return}
   if(d.open){if(ev.target.closest("button"))return;openWk=openWk===d.open?null:d.open;delArm=null;render();return}
   if(b.id==="dprev"||b.id==="dnext"){foodDay=shiftDay(foodDay||today(),b.id==="dprev"?-1:1);if(foodDay>=today())foodDay=null;render();return}
+  if(b.id==="aiask"){const t=$("aitext").value.trim();if(!t){toast("Describe the meal or snap a photo.");return}aiSend(t,[]);return}
+  if(b.id==="aiclose"){ai=null;render();return}
+  if(d.airm){ai.items.splice(+d.airm,1);render();return}
+  if(b.id==="aiadd"){const dd=foodDay||today();const it=dayItems(dd).slice();for(const x of ai.items)if(x.name||x.cal)it.push({name:x.name||"Food",cal:+x.cal||0,p:+x.p||0,...(x.c?{c:+x.c}:{}),...(x.f?{f:+x.f}:{}),ai:1});saveDoc("food",dd,{items:it});toast("Added "+ai.items.length+" item"+(ai.items.length>1?"s":"")+".");ai=null;render();return}
   if(b.id==="fadd"){const n=$("fname").value.trim(),c=parseFloat($("fcal").value),p=parseFloat($("fp").value);if(isNaN(c)&&isNaN(p)){toast("Enter calories or protein.");return}addFood({name:n||"Food",cal:isNaN(c)?0:c,p:isNaN(p)?0:p});return}
   if(d.qf){const r=[];const seen=new Set();for(let i=0;i<21&&r.length<8;i++)for(const x of dayItems(shiftDay(today(),-i)).slice().reverse()){const k=(x.name||"").toLowerCase();if(x.name&&!seen.has(k)){seen.add(k);r.push(x)}}const x=r[+d.qf];if(x)addFood({name:x.name,cal:x.cal,p:x.p});return}
   if(d.rmf){const dd=foodDay||today();const it=dayItems(dd).slice();it.splice(+d.rmf,1);saveDoc("food",dd,it.length?{items:it}:null);render();return}
@@ -1212,11 +1254,13 @@ document.addEventListener("input",ev=>{
   if(t.id==="wtq"){wtQ=t.value;const all=Object.values(exStats()).filter(x=>x.kind==="w");$("wtlist").innerHTML=wtList(all);return}
   if(t.id==="dname"&&draft){draft.name=t.value;saveDraft();return}
   if(t.id==="addex"){$("newkind").hidden=true;pendingNew=null;return}
+  if(t.dataset.ai&&ai&&ai.items){const [i,k]=t.dataset.ai.split(".");ai.items[+i][k]=k==="name"?t.value:(parseFloat(t.value)||0);const tot=k=>ai.items.reduce((a,x)=>a+(+x[k]||0),0);const e=$("aitot");if(e)e.textContent=`${Math.round(tot("cal"))} cal · ${Math.round(tot("p"))} g protein · ${Math.round(tot("c"))} g carbs · ${Math.round(tot("f"))} g fat`;return}
   if(t.dataset.k&&draft){const e=draft.entries[+t.dataset.e],s=e.sets[+t.dataset.s];const v=parseFloat(t.value.replace(",","."));const k=t.dataset.k;
     if(isNaN(v))delete s[k];else s[k]=k==="w"?toKg(v):v;saveDraft()}
 });
 document.addEventListener("change",async ev=>{
   const t=ev.target;
+  if(t.id==="aiphoto"&&t.files&&t.files[0]){try{const im=await shrinkImage(t.files[0]);const tx=$("aitext")?$("aitext").value.trim():"";aiSend(tx,[im])}catch{toast("Couldn't read that photo.")}return}
   if(t.id==="csv"&&t.files[0]){
     try{importRows=readHevy(await t.files[0].text());
       if(importRows.meas){const m=importRows.meas;importRows=null;if(!m.length)throw new Error("none");for(const [d,o] of m)if(!data.body.has(d))await saveDoc("body",d,o);toast("Imported "+m.length+" bodyweight entries.");tab="body";render();return}
@@ -1225,7 +1269,7 @@ document.addEventListener("change",async ev=>{
     render();
   }
 });
-document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&["fname","fcal","fp"].includes(ev.target.id)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
+document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&ev.target.id==="aitext"){ev.preventDefault();$("aiask").click();return}if(ev.key==="Enter"&&["fname","fcal","fp"].includes(ev.target.id)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
 async function doImport(){
   const todo=importRows.ws.filter(w=>!data.workouts.has(w.id));const p=$("impprog");$("doimp").disabled=true;
   let n=0;
