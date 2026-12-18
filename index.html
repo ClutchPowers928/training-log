@@ -1034,7 +1034,7 @@ async function aiSend(text,images){
   ai=ai||{msgs:[],items:null};ai.msgs.push({role:"user",text:text||"",images:images||[]});ai.busy=true;ai.err=null;render();
   const msgs=ai.msgs.map(m=>m.role==="model"?{role:"model",text:JSON.stringify({reply:m.reply,items:m.items})}:{role:"user",text:m.text||(m.images&&m.images.length?"Log this meal.":""),images:(m.images||[]).map(i=>({mime:i.mime,data:i.data}))});
   try{
-    const {data:r,error}=await sb.functions.invoke("food-ai",{body:{messages:msgs}});
+    const {data:r,error}=await Promise.race([sb.functions.invoke("food-ai",{body:{messages:msgs}}),new Promise(res=>setTimeout(()=>res({error:{message:"No answer after 60 seconds. Check your connection and try again."}}),60000))]);
     if(error){let j=null;try{j=await error.context.json()}catch{}
       throw new Error(j&&j.error==="no_key"?"KEY":j&&j.message?j.message:error.message)}
     ai.msgs.push({role:"model",text:"x",reply:r.reply||"Here's my estimate.",items:r.items||[]});ai.items=structuredClone(r.items||[]);
