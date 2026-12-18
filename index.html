@@ -1018,7 +1018,7 @@ function vAI(){
   const tot=k=>(ai.items||[]).reduce((a,x)=>a+(+x[k]||0),0);
   return `<div class="aibox"><div class="flex"><b class="grow">✨ AI meal log</b><button class="link" id="aiclose">Cancel</button></div>
   <div class="aimsgs">${ai.msgs.map(m=>`<div class="aim ${m.role}">${(m.images||[]).map(i=>`<img src="${i.url}" alt="Meal photo">`).join("")}${m.text?`<div>${esc(m.role==="model"?m.reply:m.text)}</div>`:""}</div>`).join("")}
-  ${ai.busy?`<div class="aim model"><div class="muted">Looking at your meal…</div></div>`:""}${ai.err?`<div class="aim model err">${ai.err}</div>`:""}</div>
+  ${ai.busy?`<div class="aim model"><div class="muted">Looking at your meal…</div></div>`:""}${ai.err?`<div class="aim model err">${ai.err}${ai.failed?`<div style="margin-top:8px"><button class="ghost" id="airetry">Try again</button></div>`:""}</div>`:""}</div>
   ${ai.items&&ai.items.length?`<div class="aiitems">${ai.items.map((x,i)=>`<div class="aii"><input data-ai="${i}.name" value="${esc(x.name)}" aria-label="Food name"><input data-ai="${i}.cal" value="${x.cal}" inputmode="numeric" aria-label="Calories"><input data-ai="${i}.p" value="${x.p}" inputmode="decimal" aria-label="Protein grams"><button class="link" data-airm="${i}" aria-label="Remove item">✕</button></div>`).join("")}
    <div class="aitot muted"><span>Total</span><span id="aitot">${Math.round(tot("cal"))} cal · ${Math.round(tot("p"))} g protein · ${Math.round(tot("c"))} g carbs · ${Math.round(tot("f"))} g fat</span></div>
    <button class="pri" id="aiadd" style="width:100%;margin-top:8px">Add ${ai.items.length} item${ai.items.length>1?"s":""} to ${foodDay&&foodDay!==today()?esc(fmtDate(foodDay)):"today"}</button></div>`:""}
@@ -1031,14 +1031,14 @@ function shrinkImage(file){return new Promise((res,rej)=>{const url=URL.createOb
   img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("img"))};img.src=url})}
 async function aiSend(text,images){
   if(!sb||!session){toast("Sign in to use AI meal logging.");return}
-  ai=ai||{msgs:[],items:null};ai.msgs.push({role:"user",text:text||"",images:images||[]});ai.busy=true;ai.err=null;render();
+  ai=ai||{msgs:[],items:null};ai.failed=null;ai.msgs.push({role:"user",text:text||"",images:images||[]});ai.busy=true;ai.err=null;render();
   const msgs=ai.msgs.map(m=>m.role==="model"?{role:"model",text:JSON.stringify({reply:m.reply,items:m.items})}:{role:"user",text:m.text||(m.images&&m.images.length?"Log this meal.":""),images:(m.images||[]).map(i=>({mime:i.mime,data:i.data}))});
   try{
     const {data:r,error}=await Promise.race([sb.functions.invoke("food-ai",{body:{messages:msgs}}),new Promise(res=>setTimeout(()=>res({error:{message:"No answer after 60 seconds. Check your connection and try again."}}),60000))]);
     if(error){let j=null;try{j=await error.context.json()}catch{}
       throw new Error(j&&j.error==="no_key"?"KEY":j&&j.message?j.message:error.message)}
     ai.msgs.push({role:"model",text:"x",reply:r.reply||"Here's my estimate.",items:r.items||[]});ai.items=structuredClone(r.items||[]);
-  }catch(e){ai.err=e.message==="KEY"?`AI isn't set up yet. Add your free Gemini key in Supabase: Edge Functions, then Secrets, name it <b>GEMINI_API_KEY</b>.`:"Couldn't reach the AI: "+esc(e.message||"unknown error")}
+  }catch(e){ai.failed=ai.msgs.pop();ai.err=e.message==="KEY"?`AI isn't set up yet. Add your free Gemini key in Supabase: Edge Functions, then Secrets, name it <b>GEMINI_API_KEY</b>.`:"Couldn't reach the AI: "+esc(e.message||"unknown error")}
   ai.busy=false;if(tab==="body")render();
 }
 function addFood(x){const d=foodDay||today();const it=dayItems(d).slice();it.push(x);saveDoc("food",d,{items:it});render()}
@@ -1228,6 +1228,7 @@ document.addEventListener("click",ev=>{
   if(d.open){if(ev.target.closest("button"))return;openWk=openWk===d.open?null:d.open;delArm=null;render();return}
   if(b.id==="dprev"||b.id==="dnext"){foodDay=shiftDay(foodDay||today(),b.id==="dprev"?-1:1);if(foodDay>=today())foodDay=null;render();return}
   if(b.id==="aiask"){const t=$("aitext").value.trim();if(!t){toast("Describe the meal or snap a photo.");return}aiSend(t,[]);return}
+  if(b.id==="airetry"&&ai&&ai.failed){const f=ai.failed;aiSend(f.text,f.images);return}
   if(b.id==="aiclose"){ai=null;render();return}
   if(d.airm){ai.items.splice(+d.airm,1);render();return}
   if(b.id==="aiadd"){const dd=foodDay||today();const it=dayItems(dd).slice();for(const x of ai.items)if(x.name||x.cal)it.push({name:x.name||"Food",cal:+x.cal||0,p:+x.p||0,...(x.c?{c:+x.c}:{}),...(x.f?{f:+x.f}:{}),ai:1});saveDoc("food",dd,{items:it});toast("Added "+ai.items.length+" item"+(ai.items.length>1?"s":"")+".");ai=null;render();return}
