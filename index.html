@@ -1064,16 +1064,16 @@ function vHistory(){
     if(m!==mon){out+=`<div class="mon">${esc(m)}</div>`;mon=m}
     const op=openWk===w.id;
     out+=`<div class="card wk" data-open="${esc(w.id)}"><div class="flex"><b class="grow">${esc(w.name||"Workout")}</b><span class="muted">${esc(fmtDate(w.date))}</span></div>
-    <div class="sub">${w.entries.length} exercises · ${nSets(w)} sets${vol(w)?" · "+Math.round(vol(w)*(unit==="lb"?LB:1)).toLocaleString()+" "+unit:""}${w.src==="hevy"?" · from Hevy":""}</div>
+    <div class="sub">${w.entries.length} exercises · ${nSets(w)} sets${vol(w)?" · "+Math.round(vol(w)*(unit==="lb"?LB:1)).toLocaleString()+" "+unit:""}${w.src==="hevy"?" · from Hevy":w.src==="alpha"?" · from Alpha Progression":""}</div>
     ${op?`<ul>${w.entries.map(e=>`<li><b>${esc(e.ex)}</b>: ${esc(e.sets.map(s=>setTxt(e.kind,s)).join(", "))}</li>`).join("")}</ul><div class="flex" style="margin-top:10px"><button class="ghost" data-repeat="${esc(w.id)}">Repeat</button><button class="link" data-del="${esc(w.id)}" style="color:var(--danger)">${delArm===w.id?"Tap again to delete":"Delete"}</button></div>`:""}</div>`;
   }
   return out+(ws.length>200?`<p class="muted">Showing the latest 200.</p>`:"")+"</section>";
 }
 
 function vMore(){
-  return `<section><h2>Import from Hevy</h2><p class="muted">In Hevy: Profile, Settings, Export &amp; Import Data, Export Data, then Workouts (or Measurements for bodyweight). Save the CSV to Files, then pick it here.</p>
+  return `<section><h2>Import workouts</h2><p class="muted">Works with Hevy and Alpha Progression exports. Hevy: Profile, Settings, Export &amp; Import Data, Export Data, then Workouts (or Measurements for bodyweight). Alpha Progression: use its Export data option and pick the workouts CSV. Save the file to Files, then pick it here.</p>
   <input type="file" id="csv" accept=".csv,text/csv" style="padding:10px">
-  <div id="impres">${importRows?`<div class="card" style="margin-top:12px"><b>${importRows.ws.length} workouts found</b> (${importRows.sets} sets, ${importRows.from} to ${importRows.to}). ${importRows.dup?importRows.dup+" are already imported and will be skipped.":""}<div class="flex" style="margin-top:10px"><button class="pri" id="doimp">Import ${importRows.ws.length-importRows.dup} workouts</button><button class="ghost" id="cancelimp">Cancel</button></div><div id="impprog" class="muted"></div></div>`:""}</div></section>
+  <div id="impres">${importRows?`<div class="card" style="margin-top:12px"><b>${importRows.ws.length} ${esc(importRows.src||"Hevy")} workouts found</b> (${importRows.sets} sets${importRows.runs&&importRows.runs.length?", "+importRows.runs.length+" runs":""}, ${importRows.from} to ${importRows.to}). ${importRows.dup?importRows.dup+" are already imported and will be skipped.":""}<div class="flex" style="margin-top:10px"><button class="pri" id="doimp">Import ${importRows.ws.length-importRows.dup} workouts</button><button class="ghost" id="cancelimp">Cancel</button></div><div id="impprog" class="muted"></div></div>`:""}</div></section>
   <section><h2>Appearance</h2><div class="chips">${[["system","Automatic"],["light","Light"],["dark","Dark"]].map(([k,l])=>`<button data-theme="${k}" ${theme===k?'class="on"':""}>${l}</button>`).join("")}</div><p class="note">Automatic follows your iPhone's light or dark setting.</p></section>
   <section><h2>PR celebration</h2><div class="chips"><button data-prs="1" ${ls.get("pr-sound",true)?'class="on"':""}>Sound on</button><button data-prs="0" ${ls.get("pr-sound",true)?"":'class="on"'}>Sound off</button></div><p class="note">You get a trophy when a checked set beats your best. On iPhone the sound won't play while the ring/silent switch is on silent.</p></section>
   <section><h2>Weight unit</h2><div class="chips"><button data-u="lb" ${unit==="lb"?'class="on"':""}>Pounds (lb)</button><button data-u="kg" ${unit==="kg"?'class="on"':""}>Kilograms (kg)</button></div></section>
@@ -1125,6 +1125,49 @@ function readHevy(text){
   for(const w of ws)for(const e of w.entries){const lib=KIND[e.ex.toLowerCase()];e.kind=lib||(e.sets.some(s=>s.s&&!s.r)?"h":e.sets.some(s=>s.w)?"w":"r")}
   ws.sort((a,b)=>a.t-b.t);
   return {ws,sets,dup:ws.filter(w=>data.workouts.has(w.id)).length,from:ws[0]?fmtDate(ws[0].date):"",to:ws.length?fmtDate(ws[ws.length-1].date):""};
+}
+
+// Alpha Progression export: semicolon blocks. A workout header line ("title · plan";"2026-12-17 3:08 pm";"19 min"),
+// then per exercise a line "1. Name · Equipment · 10 reps", a column header (#;LB;REPS, #;REPS, #;LB;SECS, #;LB;MINS, #;MI;MINS, KG/KM),
+// then one row per set. Bodyweight weights are "+added".
+const isAlpha=t=>/^\uFEFF?"[^"\n]*";"\d{4}-\d{2}-\d{2} \d{1,2}:\d{2}\s*[ap]?m?";/i.test(t.trimStart());
+function alphaTime(v){v=String(v||"").trim();if(!v)return 0;const p=v.split(":").map(Number);if(p.some(isNaN))return 0;return p.length===3?p[0]*3600+p[1]*60+p[2]:p.length===2?p[0]*60+p[1]:p[0]*60}
+function readAlpha(text){
+  const lines=text.replace(/^\uFEFF/,"").split(/\r?\n/),ws=[],runs=[];let w=null,e=null,cols=null,eq="",sets=0;
+  const q=s=>{const out=[];let f="",inq=false;for(let i=0;i<s.length;i++){const c=s[i];if(inq){if(c==='"'){if(s[i+1]==='"'){f+='"';i++}else inq=false}else f+=c}else if(c==='"')inq=true;else if(c===";"){out.push(f);f=""}else f+=c}out.push(f);return out};
+  const eqName={dumbbells:"Dumbbell",dumbbell:"Dumbbell",barbell:"Barbell",cable:"Cable",machine:"Machine","smith machine":"Smith Machine","ez bar":"EZ Bar",kettlebell:"Kettlebell",kettlebells:"Kettlebell",band:"Band",bands:"Band"};
+  for(const raw of lines){const line=raw.trim();if(!line){e=null;cols=null;continue}
+    const c=q(line);
+    const dm=c.length>=2&&c[1].match(/^(\d{4})-(\d{2})-(\d{2}) (\d{1,2}):(\d{2})\s*([ap]m)?$/i);
+    if(dm){let hr=+dm[4];if(dm[6]){const pm=/p/i.test(dm[6]);if(hr===12)hr=pm?12:0;else if(pm)hr+=12}
+      const d=new Date(+dm[1],+dm[2]-1,+dm[3],hr,+dm[5]);const parts=c[0].split(" · ").map(s=>s.trim()).filter(Boolean);
+      const label=parts[0]&&!/^standalone workout$/i.test(parts[0])?parts[0]:"",plan=parts[1]&&!/^standalone workout$/i.test(parts[1])?parts[1]:"";
+      const dur=c[2]||"",hm=dur.match(/(\d+)\s*h/),mm=dur.match(/(\d+)\s*min/);
+      w={id:"ap-"+d.getTime().toString(36),name:(plan||label||"Workout")+(parts.slice(2).length?" ("+parts.slice(2).join(", ")+")":""),date:ymd(d),t:d.getTime(),src:"alpha",notes:plan&&label?label:"",entries:[]};
+      const mins=(hm?+hm[1]*60:0)+(mm?+mm[1]:0);if(mins)w.dur=mins*60;
+      ws.push(w);e=null;cols=null;continue}
+    if(!w)continue;
+    const em=c.length===1&&c[0].match(/^\d+\.\s+(.+)$/);
+    if(em){const parts=em[1].split(" · ").map(s=>s.trim());const nm=parts[0];eq=(parts[1]||"").toLowerCase();
+      const eqs=eqName[eq];e={ex:eqs?`${nm} (${eqs})`:nm,kind:null,sets:[],bw:eq==="bodyweight"};cols=null;continue}
+    if(c[0]==="#"){cols=c.slice(1).map(x=>x.trim().toUpperCase());continue}
+    if(!e||!cols||!/^\d+$/.test(c[0]))continue;
+    const s={done:true},get=k=>{const i=cols.indexOf(k);return i<0?null:String(c[i+1]??"").trim()};
+    const dist=get("MI")??get("KM");
+    if(dist!=null){const km=(parseFloat(dist)||0)*(cols.includes("MI")?1.609344:1),sec=alphaTime(get("MINS"))||parseInt(get("SECS")||0);
+      if(km>0&&sec>0)runs.push({id:w.id+"-r"+runs.length,date:w.date,km,sec,t:w.t});continue}
+    const wt=get("LB")??get("KG");if(wt!=null){const v=parseFloat(wt.replace("+",""))||0;if(v)s.w=cols.includes("LB")?v/LB:v}
+    const rp=get("REPS");if(rp!=null&&rp!=="")s.r=parseInt(rp)||0;
+    const sc=get("SECS")!=null?parseInt(get("SECS"))||0:get("MINS")!=null?alphaTime(get("MINS")):0;if(sc)s.s=sc;
+    if(!s.w&&!s.r&&!s.s)continue;
+    if(!w.entries.includes(e))w.entries.push(e);e.sets.push(s);sets++;
+  }
+  // Decide each exercise's kind once from all its sets in the file, so it stays consistent across workouts.
+  const all=new Map();for(const x of ws)for(const en of x.entries){const k=en.ex.toLowerCase();if(!all.has(k))all.set(k,{bw:en.bw,sets:[]});all.get(k).sets.push(...en.sets)}
+  const kindOf=k=>{const a=all.get(k);return KIND[k]||(a.sets.some(s=>s.s&&!s.r)?"h":a.bw?"r":a.sets.some(s=>s.w)?"w":"r")};
+  for(const x of ws)for(const en of x.entries){en.kind=kindOf(en.ex.toLowerCase());delete en.bw}
+  const keep=ws.filter(x=>x.entries.length);keep.sort((a,b)=>a.t-b.t);
+  return {ws:keep,runs,sets,src:"Alpha Progression",dup:keep.filter(x=>data.workouts.has(x.id)).length,from:keep[0]?fmtDate(keep[0].date):"",to:keep.length?fmtDate(keep[keep.length-1].date):""};
 }
 
 // ---------- rest timer ----------
@@ -1274,10 +1317,10 @@ document.addEventListener("change",async ev=>{
   const t=ev.target;
   if(t.id==="aiphoto"&&t.files&&t.files[0]){try{const im=await shrinkImage(t.files[0]);const tx=$("aitext")?$("aitext").value.trim():"";aiSend(tx,[im])}catch{toast("Couldn't read that photo.")}return}
   if(t.id==="csv"&&t.files[0]){
-    try{importRows=readHevy(await t.files[0].text());
+    try{const txt=await t.files[0].text();importRows=isAlpha(txt)?readAlpha(txt):readHevy(txt);
       if(importRows.meas){const m=importRows.meas;importRows=null;if(!m.length)throw new Error("none");for(const [d,o] of m)if(!data.body.has(d))await saveDoc("body",d,o);toast("Imported "+m.length+" bodyweight entries.");tab="body";render();return}
       if(!importRows.ws.length)throw new Error("none")}
-    catch(e){importRows=null;render();$("impres").innerHTML=`<p class="warn" style="margin-top:12px">That file doesn't look like a Hevy workouts export. Pick the workouts CSV from Hevy's Export Data screen.</p>`;return}
+    catch(e){importRows=null;render();$("impres").innerHTML=`<p class="warn" style="margin-top:12px">That file doesn't look like a Hevy or Alpha Progression workouts export. Pick the workouts CSV from the app's export screen.</p>`;return}
     render();
   }
 });
@@ -1288,7 +1331,8 @@ async function doImport(){
   for(const w of todo){const {id,...rest}=w;data.workouts.set(id,rest);
     write("workouts/"+id,rest);
     n++;if(n%5===0||n===todo.length)p.textContent="Imported "+n+" of "+todo.length;}
-  importRows=null;toast("Imported "+n+" workouts from Hevy.");tab="history";render();
+  let rn=0;for(const r of importRows.runs||[]){if(data.runs.has(r.id))continue;const {id,...rest}=r;data.runs.set(id,rest);write("runs/"+id,rest);rn++}
+  const src=importRows.src||"Hevy";importRows=null;toast("Imported "+n+" workouts"+(rn?" and "+rn+" runs":"")+" from "+src+".");tab="history";render();
 }
 
 function restore(txt){
