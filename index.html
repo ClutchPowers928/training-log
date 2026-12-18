@@ -516,10 +516,10 @@ function vBalance(M){const B=balance();if(B.total<6)return "";
 // ---------- weights: strength levels ----------
 const LEVELS=["Beginner","Novice","Intermediate","Advanced","Elite"];
 const MAIN=[
- {id:"bench",name:"Bench Press",g:"Chest",c:"#ff6b9a",std:[.5,.75,1,1.5,2],pats:[[/bench press/,/incline|decline|close/],[/chest press/,/incline/]],acc:["Incline Bench Press (Dumbbell)","Triceps Dip","Triceps Pushdown"]},
+ {id:"bench",name:"Bench Press",def:"Bench Press (Barbell)",g:"Chest",c:"#ff6b9a",std:[.5,.75,1,1.5,2],pats:[[/bench press \(barbell\)|barbell bench press/,/incline|decline|close/]],acc:["Incline Bench Press (Dumbbell)","Triceps Dip","Triceps Pushdown"]},
  {id:"squat",name:"Squat",g:"Legs",c:"#ffb020",std:[.75,1.25,1.5,2.25,2.75],pats:[[/^squat|front squat|back squat/,/split|pistol|bodyweight|goblet|jump/],[/hack squat/,/x/]],acc:["Romanian Deadlift (Barbell)","Bulgarian Split Squat","Leg Extension"]},
  {id:"dead",name:"Deadlift",g:"Back",c:"#4cc3ff",std:[1,1.5,2,2.5,3],pats:[[/deadlift/,/romanian|stiff|single/]],acc:["Bent Over Row (Barbell)","Back Extension","Leg Curl"]},
- {id:"ohp",name:"Overhead Press",g:"Shoulders",c:"#a78bfa",std:[.35,.55,.75,1,1.4],pats:[[/overhead press|military press/,/x^/],[/shoulder press/,/x^/]],acc:["Lateral Raise (Dumbbell)","Face Pull","Triceps Pushdown"]},
+ {id:"ohp",name:"Dumbbell Shoulder Press",def:"Shoulder Press (Dumbbell)",per:"per dumbbell",g:"Shoulders",c:"#a78bfa",std:[.15,.25,.35,.5,.65],plates:[[20,"20 lb dumbbells"],[30,"30s"],[40,"40s"],[50,"50s"],[60,"60s"],[70,"70s"],[80,"80s"],[100,"100s"]],pats:[[/(shoulder|overhead) press \(dumbbell\)|dumbbell (shoulder|overhead) press/,/arnold|single|one arm/]],acc:["Lateral Raise (Dumbbell)","Face Pull","Triceps Pushdown"]},
  {id:"pull",name:"Lat Pulldown / Row",g:"Back",c:"#3ccf7d",std:[.6,.9,1.2,1.5,1.9],pats:[[/lat pulldown/,/x^/],[/row/,/upright|rowing/]],acc:["Seated Cable Row","Face Pull","Bicep Curl (Dumbbell)"]}];
 function curBW(){const e=[...data.body.entries()].filter(([,b])=>b.wt).sort((a,b)=>a[0]<b[0]?1:-1)[0];return e?e[1].wt:0}
 function liftLevels(M){
@@ -534,13 +534,13 @@ function liftLevels(M){
   return {bw,lifts,score,overall};
 }
 const PLATES=[[95,"95 lb"],[135,"1 plate"],[185,"185 lb"],[225,"2 plates"],[275,"275 lb"],[315,"3 plates"],[405,"4 plates"]];
-function milestones(l,bw){const lb=l.heavy*LB,out=PLATES.map(([v,n])=>({n:n+(n.includes("plate")?" · "+v:""),kg:v/LB,ok:lb>=v-0.5,by:"heavy"}));
-  if(bw)for(const m of [1,1.5,2])out.push({n:(m===1?"Bodyweight":m+"× bodyweight")+" · "+fmtW(bw*m),kg:bw*m,ok:l.e1>=bw*m,by:"1RM"});
+function milestones(l,bw){const lb=l.heavy*LB,out=(l.plates||PLATES).map(([v,n])=>({n:n+(n.includes("plate")?" · "+v:""),kg:v/LB,ok:lb>=v-0.5,by:"heavy"}));
+  if(bw&&!l.plates)for(const m of [1,1.5,2])out.push({n:(m===1?"Bodyweight":m+"× bodyweight")+" · "+fmtW(bw*m),kg:bw*m,ok:l.e1>=bw*m,by:"1RM"});
   out.sort((a,b)=>a.kg-b.kg);const firstLocked=out.findIndex(o=>!o.ok);
   return out.filter((o,i)=>o.ok?i>=firstLocked-3||firstLocked<0&&i>=out.length-3:i<firstLocked+3);}
 const roundW=kg=>unit==="lb"?Math.round(kg*LB/5)*5/LB:Math.round(kg/2.5)*2.5;
 function liftPlan(l,M){
-  const main=l.ex||l.name,w=l.e1?roundW(l.e1*.78):0,out=[{ex:main,kind:"w",sets:5,tgt:"5 reps"+(w?" @ "+fmtW(w)+" "+unit:""),w,why:"Main lift, about 78% of your 1-rep max"}];
+  const main=l.ex||l.def||l.name,w=l.e1?roundW(l.e1*.78):0,out=[{ex:main,kind:"w",sets:5,tgt:"5 reps"+(w?" @ "+fmtW(w)+" "+unit:""),w,why:"Main lift, about 78% of your 1-rep max"}];
   const hist=Object.values(M).filter(x=>x.kind==="w"&&x.name!==main&&muscleOf(x.name).some(m=>muscleOf(main).includes(m))).sort((a,b)=>b.count-a.count).map(x=>x.name);
   for(const n of [...hist,...l.acc])if(out.length<4&&!out.some(o=>o.ex===n))out.push({ex:n,kind:"w",sets:3,tgt:"8–12 reps",why:"Accessory"});
   return out;
@@ -548,7 +548,7 @@ function liftPlan(l,M){
 function vLevels(L){
   if(!L.bw)return `<div class="card"><h3>Strength levels</h3><p class="muted" style="margin:6px 0 10px">Add your bodyweight to see where each main lift stands, from Beginner to Elite.</p><button class="ghost" data-tab="body">Go to Body</button></div>`;
   return `<div class="card" style="background:linear-gradient(160deg,#ff7a5922,var(--card) 60%);border-color:#ff7a5955"><div class="flex" style="flex-wrap:nowrap;gap:14px">${ringSvg(L.score,"#ff7a59",60)}<div class="grow"><div class="muted">Overall strength level</div><h2>${L.overall}</h2><div class="muted" style="font-size:13px">Main lifts compared to your ${fmtW(L.bw)} ${unit} bodyweight</div></div></div></div>
-  ${L.lifts.map(l=>`<div class="card lift tap" data-lift="${l.id}"><div class="flex"><b class="grow">${esc(l.name)}</b>${l.e1?`<span><b>${fmtW(l.e1)}</b> <span class="muted">${unit} 1RM</span></span>`:`<span class="muted">not logged</span>`}</div>
+  ${L.lifts.map(l=>`<div class="card lift tap" data-lift="${l.id}"><div class="flex"><b class="grow">${esc(l.name)}</b>${l.e1?`<span><b>${fmtW(l.e1)}</b> <span class="muted">${unit} 1RM${l.per?" each":""}</span></span>`:`<span class="muted">not logged</span>`}</div>
    <div class="tier">${l.std.map((_,i)=>`<i style="background:${i<l.tier?l.c:i===l.tier&&l.e1?l.c+"55":"var(--line)"};${i===l.tier&&l.e1?`box-shadow:0 0 0 2px ${l.c}`:""}"></i>`).join("")}</div>
    <div class="muted" style="font-size:12px">${!l.e1?"Log "+esc(l.name.toLowerCase())+" to place it":l.tier>=5?"<b>Elite</b>, top level reached":`Next: <b style="color:var(--ink)">${LEVELS[l.tier]}</b> at ${fmtW(l.std[l.tier]*L.bw)} ${unit} (${l.std[l.tier]}× bodyweight)`}${l.ex?" · from "+esc(l.ex):""}</div></div>`).join("")}
   <p class="note">Levels use rough strength standards for adults and your best estimated 1-rep max. Machine lifts are used when there's no barbell version.</p>`;
@@ -558,7 +558,7 @@ function vLiftSheet(M){
   const plan=liftPlan(l,M),ms=milestones(l,L.bw);
   return `<div class="sheetbg" id="skclose"></div><div class="sheet" role="dialog" aria-label="${esc(l.name)}"><div class="grab"></div>
   <div class="flex" style="align-items:flex-start"><div class="grow"><span class="tag" style="background:${l.c}26;color:${l.c}">${esc(l.g)}</span><h2 style="margin-top:8px">${esc(l.name)}</h2></div><button class="link" id="skx" aria-label="Close">✕</button></div>
-  <div class="muted">${l.e1?`Est. 1-rep max ${fmtW(l.e1)} ${unit}${L.bw?` · ${r1(l.e1/L.bw).toFixed(2)}× bodyweight`:""} · from ${esc(l.ex)}`:"Not logged yet"}</div>
+  <div class="muted">${l.e1?`Est. 1-rep max ${fmtW(l.e1)}${l.per?" "+l.per:""} ${unit}${L.bw?` · ${r1(l.e1/L.bw).toFixed(2)}× bodyweight`:""} · from ${esc(l.ex)}`:"Not logged yet"}</div>
   ${L.bw?`<div class="ladv">${l.std.map((s,i)=>({s,i})).reverse().map(({s,i})=>{const st=i<l.tier?"d":i===l.tier?"a":"l";return `<div class="lv ${st}" style="--c:${l.c}"><span class="dot">${st==="d"?"✓":""}</span><div><b>${LEVELS[i]}${i===4?" ★":""}</b> <span class="muted">${fmtW(s*L.bw)} ${unit} · ${s}×</span><div class="muted" style="font-size:12px">${st==="d"?"Done":st==="a"?(l.e1?"Next up · "+fmtW(s*L.bw-l.e1)+" "+unit+" to go":"Next up"):"Locked"}</div></div></div>`}).join("")}</div>`:""}
   <h3 style="margin:14px 0 6px">Milestones</h3><div class="pathchips">${ms.map(m=>`<span class="chip" style="${m.ok?`border-color:${l.c};color:${l.c}`:"color:var(--soft)"}">${m.ok?"🏆":"🔒"} ${esc(m.n)}</span>`).join("")}</div>
   <h3 style="margin:16px 0 6px">Training plan</h3><div class="card plan">${plan.map(p=>`<div class="pl"><div class="grow"><b>${esc(p.ex)}</b><div class="muted">${esc(p.why)}</div></div><span>${p.sets} × ${esc(p.tgt)}</span></div>`).join("")}
