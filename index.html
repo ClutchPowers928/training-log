@@ -275,8 +275,12 @@ let draftT;
 function saveDraft(){
   ls.set("wt-draft",draft);
   clearTimeout(draftT);
-  draftT=setTimeout(()=>saveDoc("drafts","current",draft?{d:draft}:null),1200);
+  // Clearing (finish/discard) is saved right away so a sync can't bring the old workout back.
+  if(!draft){saveDoc("drafts","current",null);return}
+  draftT=setTimeout(()=>saveDoc("drafts","current",{d:draft}),1200);
 }
+// Remember workouts that were finished or discarded so a stale synced copy is never reopened.
+function closeDraftMark(t){if(!t)return;const a=ls.get("wt-closed",[]);if(!a.includes(t)){a.push(t);ls.set("wt-closed",a.slice(-50))}}
 let syncT,syncing=false;
 function scheduleSync(ms){clearTimeout(syncT);syncT=setTimeout(sync,ms)}
 function setSync(t){syncState=t;const e=$("sync");if(e)e.textContent=t}
@@ -300,7 +304,8 @@ async function sync(){
     for(const q of queue){if(q.o===null)fresh[q.c].delete(q.id);else fresh[q.c].set(q.id,q.o)}
     for(const c of COLLS)data[c]=fresh[c];
     const sd=data.drafts.get("current");
-    if(!draft&&sd&&sd.d&&!ls.get("wt-draft",null)){draft=structuredClone(sd.d);ls.set("wt-draft",draft)}
+    if(sd&&sd.d&&ls.get("wt-closed",[]).includes(sd.d.t)){data.drafts.delete("current");queue.push({c:"drafts",id:"current",o:null});scheduleSync(1000)}
+    else if(!draft&&sd&&sd.d&&!ls.get("wt-draft",null)){draft=structuredClone(sd.d);ls.set("wt-draft",draft)}
     persist();mode="synced";
     setSync("Synced "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"}));
     const ae=document.activeElement;if(!(ae&&ae.matches&&ae.matches("input,textarea")))render();
@@ -529,22 +534,23 @@ function curBW(){const e=[...data.body.entries()].filter(([,b])=>b.wt).sort((a,b
 function liftLevels(M){
   const bw=curBW(),lifts=[];
   for(const L of MAIN){let x=null;
-    for(const [inc,exc] of L.pats){const c=Object.values(M).filter(z=>z.kind==="w"&&inc.test(z.name.toLowerCase())&&!exc.test(z.name.toLowerCase()));if(c.length){x=c.reduce((a,b)=>b.best.top>a.best.top?b:a);break}}
-    const e1=x?x.best.top:0,heavy=x?x.heavy.heavy:0,tier=bw?L.std.filter(s=>e1>=s*bw).length:0;
+    for(const [inc,exc] of L.pats){const c=Object.values(M).filter(z=>z.kind==="w"&&inc.test(z.name.toLowerCase())&&!exc.test(z.name.toLowerCase()));if(c.length){x=c.reduce((a,b)=>b.heavy.heavy>a.heavy.heavy?b:a);break}}
+    // Levels use the heaviest weight actually lifted (Michael's choice), not the estimated 1RM; est is kept for plan weights.
+    const heavy=x?x.heavy.heavy:0,e1=heavy,est=x?x.best.top:0,tier=bw?L.std.filter(s=>e1>=s*bw).length:0;
     const lo=tier?L.std[tier-1]*bw:0,hi=tier<5?L.std[tier]*bw:L.std[4]*bw;
-    lifts.push({...L,ex:x?x.name:null,e1,heavy,tier,prog:tier<5&&bw?Math.min(1,(e1-lo)/(hi-lo||1)):1})}
+    lifts.push({...L,ex:x?x.name:null,e1,est,heavy,tier,prog:tier<5&&bw?Math.min(1,(e1-lo)/(hi-lo||1)):1})}
   const have=lifts.filter(l=>l.e1),score=have.length&&bw?have.reduce((a,l)=>a+(l.tier+Math.max(0,l.prog))/5,0)/have.length:0;
   const t=score*5,overall=!have.length?"–":LEVELS[Math.min(4,Math.floor(t))]+(t%1>.5&&t<5?"+":"");
   return {bw,lifts,score,overall};
 }
 const PLATES=[[95,"95 lb"],[135,"1 plate"],[185,"185 lb"],[225,"2 plates"],[275,"275 lb"],[315,"3 plates"],[405,"4 plates"]];
 function milestones(l,bw){const lb=l.heavy*LB,out=(l.plates||PLATES).map(([v,n])=>({n:n+(n.includes("plate")?" · "+v:""),kg:v/LB,ok:lb>=v-0.5,by:"heavy"}));
-  if(bw&&!l.plates)for(const m of [1,1.5,2])out.push({n:(m===1?"Bodyweight":m+"× bodyweight")+" · "+fmtW(bw*m),kg:bw*m,ok:l.e1>=bw*m,by:"1RM"});
+  if(bw&&!l.plates)for(const m of [1,1.5,2])out.push({n:(m===1?"Bodyweight":m+"× bodyweight")+" · "+fmtW(bw*m),kg:bw*m,ok:l.e1>=bw*m,by:"max"});
   out.sort((a,b)=>a.kg-b.kg);const firstLocked=out.findIndex(o=>!o.ok);
   return out.filter((o,i)=>o.ok?i>=firstLocked-3||firstLocked<0&&i>=out.length-3:i<firstLocked+3);}
 const roundW=kg=>unit==="lb"?Math.round(kg*LB/5)*5/LB:Math.round(kg/2.5)*2.5;
 function liftPlan(l,M){
-  const main=l.ex||l.def||l.name,w=l.e1?roundW(l.e1*.78):0,out=[{ex:main,kind:"w",sets:5,tgt:"5 reps"+(w?" @ "+fmtW(w)+" "+unit:""),w,why:"Main lift, about 78% of your 1-rep max"}];
+  const main=l.ex||l.def||l.name,w=l.est?roundW(l.est*.78):0,out=[{ex:main,kind:"w",sets:5,tgt:"5 reps"+(w?" @ "+fmtW(w)+" "+unit:""),w,why:"Main lift, about 78% of your 1-rep max"}];
   const hist=Object.values(M).filter(x=>x.kind==="w"&&x.name!==main&&muscleOf(x.name).some(m=>muscleOf(main).includes(m))).sort((a,b)=>b.count-a.count).map(x=>x.name);
   for(const n of [...hist,...l.acc])if(out.length<4&&!out.some(o=>o.ex===n))out.push({ex:n,kind:"w",sets:3,tgt:"8–12 reps",why:"Accessory"});
   return out;
@@ -552,17 +558,17 @@ function liftPlan(l,M){
 function vLevels(L){
   if(!L.bw)return `<div class="card"><h3>Strength levels</h3><p class="muted" style="margin:6px 0 10px">Add your bodyweight to see where each main lift stands, from Beginner to Elite.</p><button class="ghost" data-tab="body">Go to Body</button></div>`;
   return `<div class="card" style="background:linear-gradient(160deg,#ff7a5922,var(--card) 60%);border-color:#ff7a5955"><div class="flex" style="flex-wrap:nowrap;gap:14px">${ringSvg(L.score,"#ff7a59",60)}<div class="grow"><div class="muted">Overall strength level</div><h2>${L.overall}</h2><div class="muted" style="font-size:13px">Main lifts compared to your ${fmtW(L.bw)} ${unit} bodyweight</div></div></div></div>
-  ${L.lifts.map(l=>`<div class="card lift tap" data-lift="${l.id}"><div class="flex"><b class="grow">${esc(l.name)}</b>${l.e1?`<span><b>${fmtW(l.e1)}</b> <span class="muted">${unit} 1RM${l.per?" each":""}</span></span>`:`<span class="muted">not logged</span>`}</div>
+  ${L.lifts.map(l=>`<div class="card lift tap" data-lift="${l.id}"><div class="flex"><b class="grow">${esc(l.name)}</b>${l.e1?`<span><b>${fmtW(l.e1)}</b> <span class="muted">${unit} max${l.per?" each":""}</span></span>`:`<span class="muted">not logged</span>`}</div>
    <div class="tier">${l.std.map((_,i)=>`<i style="background:${i<l.tier?l.c:i===l.tier&&l.e1?l.c+"55":"var(--line)"};${i===l.tier&&l.e1?`box-shadow:0 0 0 2px ${l.c}`:""}"></i>`).join("")}</div>
    <div class="muted" style="font-size:12px">${!l.e1?"Log "+esc(l.name.toLowerCase())+" to place it":l.tier>=5?"<b>Elite</b>, top level reached":`Next: <b style="color:var(--ink)">${LEVELS[l.tier]}</b> at ${fmtW(l.std[l.tier]*L.bw)} ${unit} (${l.std[l.tier]}× bodyweight)`}${l.ex?" · from "+esc(l.ex):""}</div></div>`).join("")}
-  <p class="note">Levels use rough strength standards for adults and your best estimated 1-rep max. Machine lifts are used when there's no barbell version.</p>`;
+  <p class="note">Levels use rough strength standards for adults and the heaviest weight you've actually lifted. Machine lifts are used when there's no barbell version.</p>`;
 }
 function vLiftSheet(M){
   const L=liftLevels(M),l=L.lifts.find(x=>x.id===liftOpen);if(!l)return "";
   const plan=liftPlan(l,M),ms=milestones(l,L.bw);
   return `<div class="sheetbg" id="skclose"></div><div class="sheet" role="dialog" aria-label="${esc(l.name)}"><div class="grab"></div>
   <div class="flex" style="align-items:flex-start"><div class="grow"><span class="tag" style="background:${l.c}26;color:${l.c}">${esc(l.g)}</span><h2 style="margin-top:8px">${esc(l.name)}</h2></div><button class="link" id="skx" aria-label="Close">✕</button></div>
-  <div class="muted">${l.e1?`Est. 1-rep max ${fmtW(l.e1)}${l.per?" "+l.per:""} ${unit}${L.bw?` · ${r1(l.e1/L.bw).toFixed(2)}× bodyweight`:""} · from ${esc(l.ex)}`:"Not logged yet"}</div>
+  <div class="muted">${l.e1?`Heaviest lift ${fmtW(l.e1)}${l.per?" "+l.per:""} ${unit}${L.bw?` · ${r1(l.e1/L.bw).toFixed(2)}× bodyweight`:""} · from ${esc(l.ex)}`:"Not logged yet"}</div>
   ${L.bw?`<div class="ladv">${l.std.map((s,i)=>({s,i})).reverse().map(({s,i})=>{const st=i<l.tier?"d":i===l.tier?"a":"l";return `<div class="lv ${st}" style="--c:${l.c}"><span class="dot">${st==="d"?"✓":""}</span><div><b>${LEVELS[i]}${i===4?" ★":""}</b> <span class="muted">${fmtW(s*L.bw)} ${unit} · ${s}×</span><div class="muted" style="font-size:12px">${st==="d"?"Done":st==="a"?(l.e1?"Next up · "+fmtW(s*L.bw-l.e1)+" "+unit+" to go":"Next up"):"Locked"}</div></div></div>`}).join("")}</div>`:""}
   <h3 style="margin:14px 0 6px">Milestones</h3><div class="pathchips">${ms.map(m=>`<span class="chip" style="${m.ok?`border-color:${l.c};color:${l.c}`:"color:var(--soft)"}">${m.ok?"🏆":"🔒"} ${esc(m.n)}</span>`).join("")}</div>
   <h3 style="margin:16px 0 6px">Training plan</h3><div class="card plan">${plan.map(p=>`<div class="pl"><div class="grow"><b>${esc(p.ex)}</b><div class="muted">${esc(p.why)}</div></div><span>${p.sets} × ${esc(p.tgt)}</span></div>`).join("")}
@@ -1221,7 +1227,7 @@ async function finish(){
   const after=bests();
   const unl=[];{const A=treeState(before),B=treeState(after);for(const br of TREE)for(const c of br.chains)if(B.st[c.id].top>A.st[c.id].top)unl.push(c.sk[B.st[c.id].top][0])}
   const prs=w.entries.filter(e=>(after[e.ex.toLowerCase()]||0)>(before[e.ex.toLowerCase()]||0)&&before[e.ex.toLowerCase()]!=null).map(e=>e.ex);
-  draft=null;saveDraft();stopRest();tab="history";openWk=id;render();
+  closeDraftMark(draft.t);draft=null;saveDraft();stopRest();tab="history";openWk=id;render();
   toast(unl.length?"Unlocked: "+unl.join(", ")+"!":prs.length?"New best on "+prs.slice(0,2).join(", ")+"!":"Workout saved.");
 }
 function repeat(id){const w=data.workouts.get(id);if(!w)return;startDraft(w.name,w.entries.map(e=>({ex:e.ex,kind:e.kind,sets:e.sets.filter(s=>!s.warm).map(()=>({}))})));window.scrollTo(0,0)}
@@ -1267,7 +1273,7 @@ document.addEventListener("click",ev=>{
       if(!s.w&&!s.r&&!s.s){toast("Enter the set first.");return}s.done=true;s.pr=prCheck(e,j)||undefined;startRest(e.kind==="w"?120:90);const un=unlockCheck(e,s);if(un){s.pr=s.pr||"Skill unlocked";celebrate(un.name,"Goal hit: "+fmtGoal(un.kind,un.goal),"Skill unlocked!","🤸")}else if(s.pr)celebrate(e.ex,s.pr)}else{s.done=false;delete s.pr}
     saveDraft();render();return}
   if(b.id==="finish"){finish();return}
-  if(b.id==="discard"){if(delArm==="draft"){draft=null;delArm=null;saveDraft();stopRest();render()}else{delArm="draft";render()}return}
+  if(b.id==="discard"){if(delArm==="draft"){closeDraftMark(draft.t);draft=null;delArm=null;saveDraft();stopRest();render()}else{delArm="draft";render()}return}
   if(d.sk){skTab=d.sk;exOpen=null;musOpen=null;calBranch=null;skOpen=null;liftOpen=null;render();window.scrollTo(0,0);return}
   if(d.grp){wtGroup=d.grp;render();return}
   if(d.sort){wtSort=d.sort;render();return}
