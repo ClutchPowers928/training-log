@@ -117,6 +117,7 @@ textarea{width:100%;min-height:120px;font:13px ui-monospace,monospace;border-rad
 /* Body tab */
 .day{display:flex;align-items:center;gap:8px;margin:4px 0 12px}.day b{flex:1;text-align:center}
 .macro{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.xmac{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;margin-top:12px;font-size:16px}.xmac .g{font-size:12px;color:var(--soft)}.xmac .bar{margin-top:4px}.qa.xqa{grid-template-columns:repeat(3,minmax(0,1fr))}
 .macro .v{font:800 28px/1.1 Inter,sans-serif}.macro .g{font-size:13px;color:var(--soft)}
 .qa{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:10px}
 .qa label{font-size:12px;color:var(--soft)}
@@ -1028,7 +1029,11 @@ function plot(svg,pts,best){
 
 
 // ---------- body: weight + nutrition ----------
-const goals=()=>({cal:2500,p:150,...(data.settings.get("goals")||{})});
+const goals=()=>({cal:2500,p:150,track:[],...(data.settings.get("goals")||{})});
+// Optional extra macros: off until turned on in Daily goals. Goals for them are optional.
+const XM=[["c","Carbs","g"],["f","Fat","g"],["fib","Fiber","g"],["sug","Sugar","g"],["na","Sodium","mg"]];
+const tracked=g=>XM.filter(([k])=>(g.track||[]).includes(k));
+const itemX=(x,g)=>tracked(g).filter(([k])=>x[k]!=null&&x[k]!=="").map(([k,l,u])=>`${Math.round(x[k])}${u==="mg"?" mg":"g"} ${l.toLowerCase()}`).join(" · ");
 const dayItems=d=>(data.food.get(d)||{}).items||[];
 const sum=(it,k)=>it.reduce((a,x)=>a+(+x[k]||0),0);
 function shiftDay(d,n){const x=parseYmd(d);x.setDate(x.getDate()+n);return ymd(x)}
@@ -1049,15 +1054,21 @@ function vBody(){
    <div class="${cal>g.cal?"over":""}"><div class="v">${Math.round(cal).toLocaleString()}</div><div class="g">of ${g.cal.toLocaleString()} cal · ${cal>g.cal?Math.round(cal-g.cal)+" over":Math.round(g.cal-cal).toLocaleString()+" left"}</div><div class="bar"><i style="width:${pc(cal/g.cal)}%"></i></div></div>
    <div><div class="v">${Math.round(p)} g</div><div class="g">of ${g.p} g protein · ${p>=g.p?"goal hit":Math.round(g.p-p)+" g to go"}</div><div class="bar"><i style="width:${pc(p/g.p)}%"></i></div></div>
   </div>
+  ${tracked(g).length?`<div class="xmac">${tracked(g).map(([k,l,u])=>{const v=sum(it,k),gl=+g[k]||0;return `<div><b>${Math.round(v).toLocaleString()}${u==="mg"?" mg":" g"}</b><div class="g">${l}${gl?" · of "+gl.toLocaleString():""}</div>${gl?`<div class="bar"><i style="width:${pc(v/gl)}%"></i></div>`:""}</div>`}).join("")}</div>`:""}
   ${vAI()}
   <div class="qa"><div><label for="fname">Food</label><input id="fname" placeholder="Chicken bowl" autocomplete="off"></div><div><label for="fcal">Calories</label><input id="fcal" inputmode="numeric"></div><div><label for="fp">Protein g</label><input id="fp" inputmode="decimal"></div></div>
+  ${tracked(g).length?`<div class="qa xqa">${tracked(g).map(([k,l,u])=>`<div><label for="fx-${k}">${l} ${u}</label><input id="fx-${k}" data-fx="${k}" inputmode="decimal"></div>`).join("")}</div>`:""}
   <button class="pri" id="fadd" style="width:100%;margin-top:10px">Add food</button>
   ${recent.length?`<div class="chips">${recent.map((x,i)=>`<button data-qf="${i}">${esc(x.name)} · ${Math.round(x.cal||0)}</button>`).join("")}</div>`:""}
-  ${it.length?`<ul class="items">${it.map((x,i)=>`<li><span>${esc(x.name||"Food")}</span><span class="muted" style="flex:none">${Math.round(x.cal||0)} cal · ${r1(x.p||0)} g</span><button class="link" data-rmf="${i}" aria-label="Remove">✕</button></li>`).join("")}</ul>`:`<p class="muted" style="margin:10px 0 0">Nothing logged ${d===today()?"today":"this day"} yet.</p>`}
+  ${it.length?`<ul class="items">${it.map((x,i)=>`<li><span>${esc(x.name||"Food")}</span><span class="muted" style="flex:none;text-align:right">${Math.round(x.cal||0)} cal · ${r1(x.p||0)} g${itemX(x,g)?`<br><span style="font-size:12px">${itemX(x,g)}</span>`:""}</span><button class="link" data-rmf="${i}" aria-label="Remove">✕</button></li>`).join("")}</ul>`:`<p class="muted" style="margin:10px 0 0">Nothing logged ${d===today()?"today":"this day"} yet.</p>`}
   </div>
   <div class="card"><div class="muted">Calories, last 7 days${logged.length?` · avg ${Math.round(sum(logged,"c")/logged.length).toLocaleString()} cal, ${Math.round(sum(logged,"p")/logged.length)} g protein`:""}</div>
   <div class="weeks" style="grid-template-columns:repeat(7,minmax(0,1fr))">${week.map((w,i)=>`<div class="${i===6?"cur":""}"><span>${w.c?Math.round(w.c/100)/10+"k":""}</span><i style="height:${w.c/mx*80}%"></i><span>${parseYmd(w.dd).toLocaleDateString(undefined,{weekday:"narrow"})}</span></div>`).join("")}</div></div>
-  <details class="card"><summary class="muted">Daily goals</summary><div class="qa" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><label for="gcal">Calories</label><input id="gcal" inputmode="numeric" value="${g.cal}"></div><div><label for="gp">Protein g</label><input id="gp" inputmode="numeric" value="${g.p}"></div></div><button class="ghost" id="gsave" style="width:100%;margin-top:10px">Save goals</button></details>
+  <details class="card" id="goalsbox"><summary class="muted">Daily goals</summary><div class="qa" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div><label for="gcal">Calories</label><input id="gcal" inputmode="numeric" value="${g.cal}"></div><div><label for="gp">Protein g</label><input id="gp" inputmode="numeric" value="${g.p}"></div></div>
+   <div class="muted" style="margin-top:14px">Also track (optional)</div>
+   <div class="chips" style="margin-top:6px">${XM.map(([k,l])=>`<button data-trk="${k}" ${(g.track||[]).includes(k)?'class="on"':""}>${(g.track||[]).includes(k)?"✓ ":""}${l}</button>`).join("")}</div>
+   ${tracked(g).length?`<div class="qa xqa">${tracked(g).map(([k,l,u])=>`<div><label for="gx-${k}">${l} goal ${u}</label><input id="gx-${k}" inputmode="numeric" value="${g[k]||""}" placeholder="optional"></div>`).join("")}</div>`:""}
+   <button class="ghost" id="gsave" style="width:100%;margin-top:10px">Save goals</button></details>
   </section>
   <section><h2>Bodyweight</h2>
   <div class="stats" style="margin-top:12px"><div><b>${last?r1(last.v):"–"}</b><span>${unit}, latest</span></div><div><b>${last&&ago?(last.v>=ago.v?"+":"")+r1(last.v-ago.v):"–"}</b><span>${unit} since ${ago?esc(parseYmd(ago.d).toLocaleDateString(undefined,{month:"short",year:"numeric"})):"start"}</span></div><div><b>${ws.length}</b><span>weigh-ins</span></div></div>
@@ -1340,10 +1351,14 @@ document.addEventListener("click",ev=>{
   if(b.id==="aiclose"){ai=null;render();return}
   if(d.airm){ai.items.splice(+d.airm,1);render();return}
   if(b.id==="aiadd"){const dd=foodDay||today();const it=dayItems(dd).slice();for(const x of ai.items)if(x.name||x.cal)it.push({name:x.name||"Food",cal:+x.cal||0,p:+x.p||0,...(x.c?{c:+x.c}:{}),...(x.f?{f:+x.f}:{}),ai:1});saveDoc("food",dd,{items:it});toast("Added "+ai.items.length+" item"+(ai.items.length>1?"s":"")+".");ai=null;render();return}
-  if(b.id==="fadd"){const n=$("fname").value.trim(),c=parseFloat($("fcal").value),p=parseFloat($("fp").value);if(isNaN(c)&&isNaN(p)){toast("Enter calories or protein.");return}addFood({name:n||"Food",cal:isNaN(c)?0:c,p:isNaN(p)?0:p});return}
-  if(d.qf){const r=[];const seen=new Set();for(let i=0;i<21&&r.length<8;i++)for(const x of dayItems(shiftDay(today(),-i)).slice().reverse()){const k=(x.name||"").toLowerCase();if(x.name&&!seen.has(k)){seen.add(k);r.push(x)}}const x=r[+d.qf];if(x)addFood({name:x.name,cal:x.cal,p:x.p});return}
+  if(b.id==="fadd"){const n=$("fname").value.trim(),c=parseFloat($("fcal").value),p=parseFloat($("fp").value);if(isNaN(c)&&isNaN(p)){toast("Enter calories or protein.");return}
+    const o={name:n||"Food",cal:isNaN(c)?0:c,p:isNaN(p)?0:p};document.querySelectorAll("[data-fx]").forEach(el=>{const v=parseFloat(el.value);if(!isNaN(v))o[el.dataset.fx]=v});addFood(o);return}
+  if(d.trk){const g=goals(),t=new Set(g.track||[]);t.has(d.trk)?t.delete(d.trk):t.add(d.trk);const {track,...rest}=g;saveDoc("settings","goals",{...rest,track:XM.map(([k])=>k).filter(k=>t.has(k))});render();
+    const det=$("goalsbox");if(det)det.open=true;return}
+  if(d.qf){const r=[];const seen=new Set();for(let i=0;i<21&&r.length<8;i++)for(const x of dayItems(shiftDay(today(),-i)).slice().reverse()){const k=(x.name||"").toLowerCase();if(x.name&&!seen.has(k)){seen.add(k);r.push(x)}}const x=r[+d.qf];if(x){const o={name:x.name,cal:x.cal,p:x.p};for(const [k] of XM)if(x[k]!=null)o[k]=x[k];addFood(o)}return}
   if(d.rmf){const dd=foodDay||today();const it=dayItems(dd).slice();it.splice(+d.rmf,1);saveDoc("food",dd,it.length?{items:it}:null);render();return}
-  if(b.id==="gsave"){const c=parseFloat($("gcal").value),p=parseFloat($("gp").value);if(!(c>0&&p>0)){toast("Enter both goals.");return}saveDoc("settings","goals",{cal:c,p:p});toast("Goals saved.");render();return}
+  if(b.id==="gsave"){const c=parseFloat($("gcal").value),p=parseFloat($("gp").value);if(!(c>0&&p>0)){toast("Enter calorie and protein goals.");return}
+    const g=goals(),o={cal:c,p:p,track:g.track||[]};for(const [k] of XM){const el=$("gx-"+k);const v=el?parseFloat(el.value):+g[k];if(v>0)o[k]=v}saveDoc("settings","goals",o);toast("Goals saved.");render();return}
   if(b.id==="bwsave"){const v=parseFloat($("bw").value.replace(",","."));if(!(v>0)){toast("Enter your weight.");return}saveDoc("body",today(),{wt:toKg(v),t:Date.now()});toast("Weight saved.");render();return}
   if(d.rmw){saveDoc("body",d.rmw,null);render();return}
   if(b.id==="asignup"){authDo(true);return}
@@ -1381,7 +1396,7 @@ document.addEventListener("change",async ev=>{
     render();
   }
 });
-document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&ev.target.id==="tmcust"){ev.preventDefault();$("tmgo").click();return}if(ev.key==="Enter"&&ev.target.id==="aitext"){ev.preventDefault();$("aiask").click();return}if(ev.key==="Enter"&&["fname","fcal","fp"].includes(ev.target.id)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
+document.addEventListener("keydown",ev=>{if(ev.key==="Enter"&&ev.target.id==="tmcust"){ev.preventDefault();$("tmgo").click();return}if(ev.key==="Enter"&&ev.target.id==="aitext"){ev.preventDefault();$("aiask").click();return}if(ev.key==="Enter"&&(["fname","fcal","fp"].includes(ev.target.id)||ev.target.dataset.fx)){ev.preventDefault();$("fadd").click()}if(ev.key==="Enter"&&ev.target.id==="bw"){ev.preventDefault();$("bwsave").click()}if(ev.key==="Enter"&&ev.target.id==="addex"){ev.preventDefault();$("addexb").click()}if(ev.key==="Enter"&&ev.target.id==="wname"){ev.preventDefault();$("start").click()}});
 async function doImport(){
   const todo=importRows.ws.filter(w=>!data.workouts.has(w.id));const p=$("impprog");$("doimp").disabled=true;
   let n=0;
