@@ -363,7 +363,7 @@ function vLog(){
     <label class="muted" for="wname">Name</label><input id="wname" placeholder="e.g. Push day" autocomplete="off">
     <div class="chips">${PRESETS.map(p=>`<button data-preset="${esc(p)}">${esc(p)}</button>`).join("")}</div>
     <button class="pri" id="start" style="width:100%">Start empty workout</button></section>${vSkillCards(3)}
-    ${recent.length?`<section><h2 style="margin:22px 0 10px">Repeat a recent one</h2>${recent.map(w=>`<div class="card flex"><div class="grow"><b>${esc(w.name||"Workout")}</b><div class="muted">${esc(fmtDate(w.date))} · ${w.entries.length} exercises</div></div><button class="ghost" data-repeat="${esc(w.id)}">Repeat</button></div>`).join("")}</section>`:`<p class="note" style="margin-top:16px">Tip: on your iPhone, open this page in Safari, tap Share, then Add to Home Screen.</p>`}`;
+    ${recent.length?`<section><h2 style="margin:22px 0 10px">Repeat a recent one</h2>${recent.map(w=>`<div class="card flex"><div class="grow"><b>${esc(wkName(w))}</b><div class="muted">${esc(fmtDate(w.date))} · ${w.entries.length} exercises</div></div><button class="ghost" data-repeat="${esc(w.id)}">Repeat</button></div>`).join("")}</section>`:`<p class="note" style="margin-top:16px">Tip: on your iPhone, open this page in Safari, tap Share, then Add to Home Screen.</p>`}`;
   }
   const mins=Math.max(0,Math.round((Date.now()-draft.t)/60000));
   return `<section><div class="flex" style="margin-bottom:12px"><input id="dname" class="grow" value="${esc(draft.name)}" aria-label="Workout name" style="font-weight:600"><span class="muted">${mins} min</span><button class="ghost" id="tmopen" aria-label="Timer" aria-expanded="${tmOpen}" style="padding:0 12px">⏱</button></div>
@@ -928,6 +928,37 @@ function vSkillSheet(T){
 }
 
 const METRICS={w:[["e1rm","Est. 1RM"],["heavy","Heaviest"],["vol","Volume"]],r:[["top","Most reps"],["reps","Total reps"]],h:[["top","Longest hold"],["secs","Total time"]]};
+// ---------- auto workout names ----------
+const MUSN={chest:"Chest",shoulders:"Shoulders",reardelt:"Rear delts",triceps:"Triceps",biceps:"Biceps",lats:"Back",traps:"Traps",lowback:"Lower back",abs:"Abs",quads:"Quads",hams:"Hamstrings",glutes:"Glutes",calves:"Calves"};
+const MCAT={chest:"push",shoulders:"push",triceps:"push",lats:"pull",biceps:"pull",reardelt:"pull",traps:"pull",quads:"legs",hams:"legs",glutes:"legs",calves:"legs",abs:"core",lowback:"core"};
+function autoName(entries){
+  const m={},c={};let tot=0;
+  for(const e of entries){const n=(e.sets||[]).filter(s=>!s.warm).length||1;const ms=muscleOf(e.ex);if(!ms.length)continue;
+    ms.forEach((k,i)=>{const wgt=n*(i===0?1:.5);m[k]=(m[k]||0)+wgt;c[MCAT[k]]=(c[MCAT[k]]||0)+wgt;tot+=wgt})}
+  if(!tot)return entries.some(e=>TSK&&Object.values(TSK).some(t=>t.name.toLowerCase()===e.ex.toLowerCase()))?"Skill work":"Workout";
+  const cats=Object.entries(c).sort((a,b)=>b[1]-a[1]).filter(([,v])=>v/tot>=.2).map(([k])=>k);
+  if(cats.length>=3&&cats.includes("legs"))return "Full body";
+  if(cats.length>=2&&cats.includes("push")&&cats.includes("pull")&&!cats.includes("legs"))return "Upper body";
+  const top=Object.entries(m).sort((a,b)=>b[1]-a[1]).filter(([,v])=>v/tot>=.15).slice(0,2).map(([k])=>MUSN[k]);
+  if(cats[0]==="legs"&&cats.length===1)return "Legs"+(top.length?" · "+top.join(" & "):"");
+  return top.join(" & ")||"Workout";
+}
+const wkName=w=>w.name&&!/^workout$/i.test(w.name.trim())?w.name:autoName(w.entries||[]);
+
+// ---------- rename / merge exercises ----------
+let mergeTo="",mergeArm=false;
+function mergeEx(from,to){
+  const f=from.toLowerCase();let n=0,tk=null;
+  for(const w of data.workouts.values())for(const e of w.entries)if(e.ex.toLowerCase()===to.toLowerCase()){tk=e.kind;break}
+  for(const [id,w] of data.workouts){if(!w.entries.some(e=>e.ex.toLowerCase()===f))continue;
+    const nw=structuredClone(w),out=[];
+    for(const e of nw.entries){if(e.ex.toLowerCase()===f){e.ex=to;if(tk)e.kind=tk}
+      const same=out.find(o=>o.ex.toLowerCase()===e.ex.toLowerCase());if(same)same.sets.push(...e.sets);else out.push(e)}
+    nw.entries=out;saveWorkout(id,nw);n++}
+  if(draft)for(const e of draft.entries)if(e.ex.toLowerCase()===f){e.ex=to;if(tk)e.kind=tk}
+  if(draft)saveDraft();exListKey="";return n;
+}
+
 function vExercise(x){
   const ms=METRICS[x.kind]||METRICS.w;if(!ms.some(m=>m[0]===exMetric))exMetric=ms[0][0];
   const rec=x.kind==="w"?[
@@ -945,7 +976,13 @@ function vExercise(x){
   ${rm.length?`<h3 style="margin:18px 0 8px">Best weight by reps</h3><div class="card"><ul class="items" style="margin:0">${rm.map(n=>`<li><span>${n} rep${n>1?"s":""}</span><span><b>${fmtW(x.rm[n].w)} ${unit}</b> <span class="muted">× ${x.rm[n].r} · ${esc(relDay(x.rm[n].d))}</span></span></li>`).join("")}</ul></div>`:""}
   ${x.prs.length?`<h3 style="margin:18px 0 8px">PR history</h3><div class="card"><ul class="items" style="margin:0">${x.prs.slice().reverse().slice(0,10).map(p=>`<li><span>${esc(p.type)}<br><span class="muted">${esc(fmtDate(p.d))}</span></span><span class="pr">${esc(p.txt)}</span></li>`).join("")}</ul></div>`:""}
   <h3 style="margin:18px 0 8px">Recent sessions</h3><div class="card"><ul class="items" style="margin:0">${x.sessions.slice(-6).reverse().map(s=>`<li><span>${esc(fmtDate(s.d))}</span><span class="muted" style="text-align:right">${esc(s.sets.map(z=>setTxt(x.kind,z)).join(", "))}</span></li>`).join("")}</ul></div>
-  <button class="pri" data-train="${esc(x.name)}" style="width:100%;margin-top:16px">Log ${esc(x.name)}</button>`;
+  <button class="pri" data-train="${esc(x.name)}" style="width:100%;margin-top:16px">Log ${esc(x.name)}</button>
+  <details class="card" style="margin-top:16px" ${mergeTo?"open":""}><summary><b>Rename or merge</b></summary>
+   <p class="muted" style="margin:8px 0">Type a new name to rename it, or pick another exercise to merge this one into it. All ${x.count} sessions move over, and PRs and charts combine.</p>
+   <datalist id="mergelist">${Object.keys(exStats()).filter(n=>n!==x.name).sort().map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+   <div class="flex" style="flex-wrap:nowrap"><input id="mergeto" class="grow" list="mergelist" value="${esc(mergeTo)}" placeholder="New name or exercise to merge into" autocomplete="off" aria-label="Rename or merge into"><button class="ghost" id="mergego">${mergeArm?"Confirm":"Apply"}</button></div>
+   ${mergeArm?`<p class="warn" style="margin:8px 0 0">${exStats()[mergeTo]?`Merge "${esc(x.name)}" into "${esc(mergeTo)}"? This combines their history and can't be split apart again.`:`Rename "${esc(x.name)}" to "${esc(mergeTo)}" in all ${x.count} sessions?`} Tap Confirm.</p>`:""}
+  </details>`;
 }
 function drawEx(){
   const svg=$("exchart");if(!svg||!exOpen)return;const x=exStats()[exOpen];if(!x)return;
@@ -1078,7 +1115,7 @@ function vHistory(){
     const m=parseYmd(w.date).toLocaleDateString(undefined,{month:"long",year:"numeric"});
     if(m!==mon){out+=`<div class="mon">${esc(m)}</div>`;mon=m}
     const op=openWk===w.id;
-    out+=`<div class="card wk" data-open="${esc(w.id)}"><div class="flex"><b class="grow">${esc(w.name||"Workout")}</b><span class="muted">${esc(fmtDate(w.date))}</span></div>
+    out+=`<div class="card wk" data-open="${esc(w.id)}"><div class="flex"><b class="grow">${esc(wkName(w))}</b><span class="muted">${esc(fmtDate(w.date))}</span></div>
     <div class="sub">${w.entries.length} exercises · ${nSets(w)} sets${vol(w)?" · "+Math.round(vol(w)*(unit==="lb"?LB:1)).toLocaleString()+" "+unit:""}${w.src==="hevy"?" · from Hevy":w.src==="alpha"?" · from Alpha Progression":""}</div>
     ${op?`<ul>${w.entries.map(e=>`<li><b>${esc(e.ex)}</b>: ${esc(e.sets.map(s=>setTxt(e.kind,s)).join(", "))}</li>`).join("")}</ul><div class="flex" style="margin-top:10px"><button class="ghost" data-repeat="${esc(w.id)}">Repeat</button><button class="link" data-del="${esc(w.id)}" style="color:var(--danger)">${delArm===w.id?"Tap again to delete":"Delete"}</button></div>`:""}</div>`;
   }
@@ -1231,7 +1268,7 @@ async function finish(){
   const entries=draft.entries.map(e=>({...e,sets:e.sets.filter(s=>s.w||s.r||s.s)})).filter(e=>e.sets.length);
   if(!entries.length){toast("Enter at least one set before finishing.");return}
   const before=bests();
-  const id=uid();const w={name:draft.name||"Workout",date:draft.date||today(),t:draft.t,dur:Math.round((Date.now()-draft.t)/60000),src:"app",entries:entries.map(e=>({ex:e.ex,kind:e.kind,sets:e.sets.map(s=>{const o={};for(const k of["w","r","s"])if(s[k])o[k]=s[k];return o})}))};
+  const id=uid();const w={name:(draft.name||"").trim()&&!/^workout$/i.test(draft.name.trim())?draft.name.trim():autoName(entries),date:draft.date||today(),t:draft.t,dur:Math.round((Date.now()-draft.t)/60000),src:"app",entries:entries.map(e=>({ex:e.ex,kind:e.kind,sets:e.sets.map(s=>{const o={};for(const k of["w","r","s"])if(s[k])o[k]=s[k];return o})}))};
   saveWorkout(id,w);
   const after=bests();
   const unl=[];{const A=treeState(before),B=treeState(after);for(const br of TREE)for(const c of br.chains)if(B.st[c.id].top>A.st[c.id].top)unl.push(c.sk[B.st[c.id].top][0])}
@@ -1245,7 +1282,7 @@ document.addEventListener("click",ev=>{
   if(ev.target.id==="skclose"){skOpen=null;liftOpen=null;render();return}
   const b=ev.target.closest("button,[data-open],[data-ex],[data-skill],[data-branch],[data-mus],[data-lift]");if(!b)return;const d=b.dataset;
   if(d.tab){if(d.tab==="skills"&&tab==="skills"){if(!exOpen&&!musOpen&&!calBranch)skTab="home";exOpen=null;calBranch=null;musOpen=null}skOpen=null;liftOpen=null;tab=d.tab;delArm=null;render();window.scrollTo(0,0);return}
-  if(d.ex&&!ev.target.closest("button")){exOpen=d.ex;exMetric="";render();window.scrollTo(0,0);return}
+  if(d.ex&&!ev.target.closest("button")){mergeTo="";mergeArm=false;exOpen=d.ex;exMetric="";render();window.scrollTo(0,0);return}
   if(d.plan){startPlan(d.plan);return}
   if(d.skill){skOpen=d.skill;const t=TSK[d.skill];const want=t&&STRETCH.includes(t.b)?"stretch":"cali";if(tab!=="skills"||skTab!==want){tab="skills";skTab=want;exOpen=null;musOpen=null}render();return}
   if(d.mus){musOpen=d.mus;render();window.scrollTo(0,0);return}
@@ -1287,7 +1324,12 @@ document.addEventListener("click",ev=>{
   if(d.grp){wtGroup=d.grp;render();return}
   if(d.sort){wtSort=d.sort;render();return}
   if(d.metric){exMetric=d.metric;render();return}
-  if(b.id==="exback"){exOpen=null;render();window.scrollTo(0,0);return}
+  if(b.id==="mergego"){const to=($("mergeto").value||"").trim();if(!to||to===exOpen){toast("Type a new name or pick an exercise.");return}
+    const M=exStats(),match=Object.keys(M).find(n=>n.toLowerCase()===to.toLowerCase())||to;
+    if(!mergeArm||mergeTo!==match){mergeTo=match;mergeArm=true;render();return}
+    const merged=!!M[match]&&match.toLowerCase()!==exOpen.toLowerCase(),n=mergeEx(exOpen,match);mergeArm=false;mergeTo="";exOpen=match;render();window.scrollTo(0,0);
+    toast((merged?"Merged into ":"Renamed to ")+match+" in "+n+" workout"+(n===1?"":"s")+".");return}
+  if(b.id==="exback"){mergeTo="";mergeArm=false;exOpen=null;render();window.scrollTo(0,0);return}
   if(d.train){const ex=d.train;skOpen=null;if(!draft)startDraft("Skills");addEx(ex);tab="log";render();return}
   if(d.mark||d.unmark){const[id,i]=(d.mark||d.unmark).split(".");const s=structuredClone(data.skills.get(id)||{done:{}});s.done=s.done||{};if(d.mark)for(let k=0;k<=+i;k++)s.done[k]=s.done[k]||today();else delete s.done[i];saveSkill(id,s);render();return}
   if(d.del){ev.stopPropagation();if(delArm===d.del){delWorkout(d.del);delArm=null;toast("Workout deleted.")}else delArm=d.del;render();return}
