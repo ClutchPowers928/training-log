@@ -184,7 +184,8 @@ button.sec{display:flex;flex-direction:column;justify-content:space-between;alig
 .ladv{margin:14px 0 4px}.ladv .lv{display:flex;gap:12px;align-items:flex-start;position:relative;padding-bottom:14px}.ladv .lv:not(:last-child)::after{content:"";position:absolute;left:13px;top:28px;bottom:-2px;width:3px;background:var(--line)}
 .ladv .lv.d::after,.ladv .lv.a::after{background:var(--c)}.ladv .dot{width:28px;height:28px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;font-size:14px;background:var(--fill);border:1px solid var(--line)}
 .ladv .lv.d .dot{background:var(--c);color:#0b0b0c;border-color:var(--c)}.ladv .lv.a .dot{background:var(--bg);border:3px solid var(--c);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 22%,transparent)}.ladv .lv.a b{color:var(--c)}.ladv .lv.l b{color:var(--soft)}
-.runf{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;margin-top:8px}.runf label{display:flex;flex-direction:column;gap:2px;font-size:12px}.runf input{padding:0 8px}
+.runf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}.runf label{display:flex;flex-direction:column;gap:2px;font-size:12px}.runf input{padding:0 8px;min-width:0;width:100%}.runf label:first-child{grid-column:1/-1}
+input[type=file]::file-selector-button{font:inherit;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:10px;padding:8px 14px;margin-right:10px}
 .rlbl{display:flex;justify-content:space-between;font-size:11px;color:var(--soft);margin-top:2px}
 .aibar{margin:12px 0 4px}.aicam{display:flex;align-items:center;justify-content:center;border-radius:12px;min-height:46px;font-weight:700;cursor:pointer}.aicam.sm{min-height:44px;width:48px;flex:none;border:1px solid var(--line)}
 .aibox{margin:12px 0;padding:12px;border-radius:14px;background:var(--fill)}.aimsgs{display:flex;flex-direction:column;gap:8px;margin:10px 0}
@@ -347,7 +348,15 @@ function render(){
   hotSnap();
 }
 
+// Exercise suggestions: names you've used before first (most used on top), then the built-in library,
+// so new workouts reuse your existing names and history doesn't split (e.g. "Leg Press" vs "Leg Press (Machine)").
+let exListKey="";
+function fillExList(){const key=data.workouts.size+"";if(key===exListKey&&$("exlist").children.length)return;exListKey=key;
+  const cnt=new Map();for(const w of data.workouts.values())for(const e of w.entries)cnt.set(e.ex,(cnt.get(e.ex)||0)+1);
+  const mine=[...cnt.entries()].sort((a,b)=>b[1]-a[1]).map(x=>x[0]),seen=new Set(mine.map(n=>n.toLowerCase()));
+  $("exlist").innerHTML=[...mine,...LIB.map(([n])=>n).filter(n=>!seen.has(n.toLowerCase()))].map(n=>`<option value="${esc(n)}">`).join("")}
 function vLog(){
+  if(draft)fillExList();
   if(!draft){
     const recent=sorted().slice(0,3);
     return `<section class="hero"><p class="muted">${esc(fmtDate(today()))}</p><div class="big">Start a workout</div>
@@ -1004,7 +1013,7 @@ function vBody(){
    <div><div class="v">${Math.round(p)} g</div><div class="g">of ${g.p} g protein · ${p>=g.p?"goal hit":Math.round(g.p-p)+" g to go"}</div><div class="bar"><i style="width:${pc(p/g.p)}%"></i></div></div>
   </div>
   ${vAI()}
-  <div class="qa"><div><label for="fname">Food</label><input id="fname" placeholder="e.g. Chicken bowl" autocomplete="off"></div><div><label for="fcal">Calories</label><input id="fcal" inputmode="numeric"></div><div><label for="fp">Protein g</label><input id="fp" inputmode="decimal"></div></div>
+  <div class="qa"><div><label for="fname">Food</label><input id="fname" placeholder="Chicken bowl" autocomplete="off"></div><div><label for="fcal">Calories</label><input id="fcal" inputmode="numeric"></div><div><label for="fp">Protein g</label><input id="fp" inputmode="decimal"></div></div>
   <button class="pri" id="fadd" style="width:100%;margin-top:10px">Add food</button>
   ${recent.length?`<div class="chips">${recent.map((x,i)=>`<button data-qf="${i}">${esc(x.name)} · ${Math.round(x.cal||0)}</button>`).join("")}</div>`:""}
   ${it.length?`<ul class="items">${it.map((x,i)=>`<li><span>${esc(x.name||"Food")}</span><span class="muted" style="flex:none">${Math.round(x.cal||0)} cal · ${r1(x.p||0)} g</span><button class="link" data-rmf="${i}" aria-label="Remove">✕</button></li>`).join("")}</ul>`:`<p class="muted" style="margin:10px 0 0">Nothing logged ${d===today()?"today":"this day"} yet.</p>`}
@@ -1024,7 +1033,7 @@ function drawWeight(){const svg=$("wchart");if(!svg)return;const ws=weights();pl
 let ai=null; // {msgs:[{role,text,images:[{mime,data,url}]}], items, reply, busy, err}
 function vAI(){
   if(!ai)return `<div class="aibar"><label class="pri aicam" for="aiphoto">📷 Snap a meal</label><input type="file" id="aiphoto" accept="image/*" hidden>
-    <div class="flex" style="flex-wrap:nowrap;margin-top:8px"><input id="aitext" class="grow" placeholder="Or describe it: 2 eggs and toast" autocomplete="off"><button class="ghost" id="aiask">Ask AI</button></div></div>`;
+    <div class="flex" style="flex-wrap:nowrap;margin-top:8px"><input id="aitext" class="grow" placeholder="Or type it: 2 eggs, toast" autocomplete="off"><button class="ghost" id="aiask">Ask AI</button></div></div>`;
   const tot=k=>(ai.items||[]).reduce((a,x)=>a+(+x[k]||0),0);
   return `<div class="aibox"><div class="flex"><b class="grow">✨ AI meal log</b><button class="link" id="aiclose">Cancel</button></div>
   <div class="aimsgs">${ai.msgs.map(m=>`<div class="aim ${m.role}">${(m.images||[]).map(i=>`<img src="${i.url}" alt="Meal photo">`).join("")}${m.text?`<div>${esc(m.role==="model"?m.reply:m.text)}</div>`:""}</div>`).join("")}
@@ -1371,7 +1380,7 @@ function hotSnap(){}
 function boot(){
   tab="log";draft=ls.get("wt-draft",null);
   loadLocal();
-  $("exlist").innerHTML=LIB.map(([n])=>`<option value="${esc(n)}">`).join("");
+  fillExList();
   if(CFG.url&&CFG.key&&window.supabase){
     sb=window.supabase.createClient(CFG.url,CFG.key,{auth:{persistSession:true,autoRefreshToken:true}});
     sb.auth.onAuthStateChange((ev,s)=>{const was=session;session=s;authReady=true;
