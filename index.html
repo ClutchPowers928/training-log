@@ -470,7 +470,7 @@ function render(){
   const warn=!sb?`<div class="warn">Sync isn't set up yet, so everything is saved on this phone only.</div>`:"";
   v.innerHTML=warn+(tab==="log"?vLog():tab==="skills"?vSkills():tab==="body"?vBody():tab==="history"?vStats():vMore());
   setSync(syncState);
-  if(tab==="skills")drawEx();
+  if(tab==="skills"){drawEx();const sc=v.querySelector(".secchips"),on=sc&&sc.querySelector(".on");if(on)sc.scrollLeft=on.offsetLeft-sc.offsetLeft-(sc.clientWidth-on.offsetWidth)/2}
   if(tab==="body")drawWeight();
   const pg=$("pager");if(pg)pg.scrollLeft=pageLeft(pg,draft?exPage:pageAt);
   const s2=v.querySelector(".sheet");if(s2&&sh)s2.scrollTop=sy;
@@ -796,7 +796,7 @@ function vStretch(){
   return `<div class="card"><div class="flex"><b class="grow">${T.sdone} of ${T.sall} stretches unlocked</b><span class="muted">${Math.round(T.sdone/T.sall*100)}%</span></div><div class="bar"><i style="width:${T.sdone/T.sall*100}%;background:#f7d117"></i></div></div>
   <h3 style="margin:16px 0 8px">Routines</h3>
   ${ROUTINES.map(r=>`<div class="card flex"><div class="grow"><b>${esc(r.name)}</b><div class="muted">${r.ex.length} stretches · about ${r.mins} min</div></div><button class="pri" data-routine="${r.id}">Start</button></div>`).join("")}
-  <p class="note">Routines open in Log with each stretch as a timed hold, and the rest timer runs between them.</p>
+  <p class="note">Routines open in Workout with each stretch as a timed hold, and the rest timer runs between them.</p>
   <h3 style="margin:18px 0 0">Flexibility paths</h3>
   ${br.chains.map(c=>stepsRow(br,c,T.st[c.id])).join("")}
   <p class="note">A stretch unlocks when you log a hold that reaches its goal, or tap it and mark it done.</p>
